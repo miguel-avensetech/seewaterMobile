@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "SeeWater",
+    "slug": "seewater-homeowner",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "ph.seewater.homeowner"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0A1F3D",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "package": "ph.seewater.homeowner"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-secure-store",
+      "expo-splash-screen",
+      [
+        "expo-notifications",
+        {
+          "color": "#0E63C2"
+        }
+      ]
+    ],
+    "scheme": "seewater",
+    "description": "SeeWater homeowner app: water usage monitoring and leak detection",
+    "extra": {
+      "apiUrl": null
+    }
+  }
+}
