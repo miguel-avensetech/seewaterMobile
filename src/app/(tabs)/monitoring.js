@@ -34,31 +34,36 @@ const ACTIVITY_TEXT = {
   restart: 'Device restarted',
 };
 
-// IOT: device.vibration comes from the piezo sensor readings (vibrationLevel, 0–1023 =
-// the ESP32's analog reading of the piezo, scaled to 10 bits). level/limit/abnormal are calculated
-// on the server against the baseline MCWD records in Admin → Calibration. The app only displays them.
-function LeakCheck({ device, continuousFlowMinutes, leakMinFlowRate }) {
-  const v = device.vibration;
-  const offline = device.connectionStatus !== 'online';
+// IOT: each piezo's level/limit come from its own readings and its own baseline (set in
+// Admin → Sensor Calibration). One combined status covers every sensor on every device
+// (e.g. kitchen ESP32 + bathroom ESP32); the worst one decides the card.
+const piezoName = (v) => (v.sensorCode ? (v.location && v.location !== v.sensorCode ? `${v.sensorCode} · ${v.location}` : v.sensorCode) : v.location);
+
+function LeakCheck({ piezos, flowOnline, continuousFlowMinutes, leakMinFlowRate }) {
+  const online = piezos.filter((p) => !p.offline);
+  const abnormal = online.filter((p) => p.sensor.abnormal);
+  const uncalibrated = online.filter((p) => !p.sensor.baselineConfigured);
+  const offlineOnes = piezos.filter((p) => p.offline);
+  const names = (list) => list.map((p) => piezoName(p.sensor)).join(', ');
   let tone = 'ok';
-  let title = 'No leak signs right now';
+  let title = piezos.length > 1 ? 'All sensors normal' : 'No leak signs right now';
   let text = 'Pipe vibration is within the normal range for your home.';
-  if (offline) {
-    tone = 'neutral';
-    title = 'Leak check paused';
-    text = 'Your device is offline, so leak detection is not running.';
-  } else if (!v) {
+  if (!piezos.length) {
     tone = 'neutral';
     title = 'No vibration sensor';
-    text = 'Leak detection uses the flow sensor only on this device.';
-  } else if (!v.baselineConfigured) {
-    tone = 'warn';
-    title = 'Leak detection not calibrated yet';
-    text = 'MCWD needs to record your home’s normal vibration level before vibration-based leak alerts can work.';
-  } else if (v.abnormal) {
+    text = 'MCWD adds the piezo sensors after your device is installed.';
+  } else if (!online.length) {
+    tone = 'neutral';
+    title = 'Leak check paused';
+    text = piezos.length > 1 ? 'All your devices are offline, so leak detection is not running.' : 'Your device is offline, so leak detection is not running.';
+  } else if (abnormal.length) {
     tone = 'crit';
     title = 'Unusual pipe vibration';
-    text = `Vibration (${v.level}) is above your home’s normal limit (${v.limit}). If water is also flowing, SeeWater raises a possible-leak alert.`;
+    text = `${names(abnormal)}: vibration is above the normal limit. If water is also flowing, SeeWater raises a possible-leak alert.`;
+  } else if (uncalibrated.length) {
+    tone = 'warn';
+    title = 'Leak detection not calibrated yet';
+    text = `MCWD still needs to record the normal vibration level for ${names(uncalibrated)}.`;
   }
   return (
     <Card style={{ gap: space.md }}>
@@ -71,12 +76,76 @@ function LeakCheck({ device, continuousFlowMinutes, leakMinFlowRate }) {
           <Text style={type.small}>{text}</Text>
         </View>
       </View>
-      {!offline && continuousFlowMinutes != null && continuousFlowMinutes >= 30 ? (
+      {piezos.length > 1 ? (
+        <View style={{ gap: space.xs }}>
+          {piezos.map((p) => {
+            const st = p.offline ? { tone: 'neutral', label: 'Offline' } : vibrationState(p.sensor) ?? { tone: 'neutral', label: p.sensor.baselineConfigured ? 'No data' : 'Not calibrated' };
+            return (
+              <View key={p.key} style={styles.rowBetween}>
+                <Text style={[type.small, { flex: 1 }]}>{piezoName(p.sensor)}</Text>
+                <Pill label={st.label} tone={st.tone} dot />
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+      {offlineOnes.length && online.length ? <Text style={type.small}>Offline: {names(offlineOnes)} — not being checked right now.</Text> : null}
+      {flowOnline && continuousFlowMinutes != null && continuousFlowMinutes >= 30 ? (
         <Notice tone="warn" icon="time-outline" title={`Water has been flowing for ${fmtDuration(continuousFlowMinutes)}`}>
           Long, uninterrupted flow (above {leakMinFlowRate} L/min) can mean a running toilet, open tap or hidden leak.
         </Notice>
       ) : null}
       <Button title="How leak detection works" variant="ghost" size="sm" icon="information-circle-outline" onPress={() => router.push('/leaks')} />
+    </Card>
+  );
+}
+
+// Green → yellow → red, same rule as the admin site: yellow starts halfway between the
+// normal level and the leak limit, red is above the limit.
+function vibrationState(vib) {
+  const { level, normalLevel: normal, limit } = vib;
+  if (level == null || limit == null) return null;
+  if (level > limit) return { tone: 'crit', label: 'Leak level' };
+  if (normal != null && level > normal + (limit - normal) / 2) return { tone: 'warn', label: 'Elevated' };
+  return { tone: 'ok', label: 'Normal' };
+}
+
+// One card + graph per piezo sensor. The sensor sending data now is outlined in its status colour.
+function VibrationCard({ sensor: vib, points, offline, deviceName }) {
+  const state = offline ? null : vibrationState(vib);
+  const color = state ? tones[state.tone].solid : colors.aqua500;
+  return (
+    <Card style={[{ marginBottom: space.md }, state && { borderWidth: 2, borderColor: color }]}>
+      <View style={[styles.rowBetween, { marginBottom: space.md }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={type.caption}>
+            {vib.sensorCode ?? 'Piezo sensor'}
+            {vib.location && vib.location !== vib.sensorCode ? ` · ${vib.location}` : ''}
+            {deviceName ? ` · ${deviceName}` : ''}
+            {vib.active === false ? ' · standby' : ''}
+          </Text>
+          <Text style={[styles.vibValue, state && { color }]}>{vib.level != null ? vib.level : '—'}<Text style={type.small}> / 1023</Text></Text>
+          <Text style={type.small}>
+            {vib.lastReadingAt
+              ? offline
+                ? `Device offline. Last reading ${fmtRelative(vib.lastReadingAt)}.`
+                : `Live · updates every 3 s · ${new Date(vib.lastReadingAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`
+              : 'No vibration readings received yet.'}
+          </Text>
+        </View>
+        {vib.level != null ? <Pill label={state ? state.label : offline ? 'Offline' : 'Receiving data'} tone={state?.tone ?? 'neutral'} dot /> : null}
+      </View>
+      <LineChart
+        points={points}
+        formatX={fmtTime}
+        height={150}
+        color={color}
+        thresholds={vib.limit != null ? [{ v: vib.limit, label: 'Limit', color: colors.crit }] : []}
+      />
+      <Text style={[type.small, { marginTop: space.sm }]}>
+        {points.length ? `${points.length} readings in this period` : 'No vibration readings in this period.'}
+        {vib.limit != null ? ` · normal limit ${vib.limit}` : ' · not calibrated yet'}
+      </Text>
     </Card>
   );
 }
@@ -89,6 +158,30 @@ export default function MonitoringScreen() {
   // send a heartbeat well within DEVICE_ONLINE_WINDOW_MINUTES (server default 5 min) or the
   // device is shown as Offline.
   const { data, error, loading, refreshing, refresh } = useApi(() => monitoringApi.get(minutes), [minutes], { pollMs: 15000 });
+  // Live values every 3 s (Realtime Database): piezo levels kept per sensor, and flow
+  // rate kept per device under `flow:<deviceId>`; each is added to its chart as it arrives.
+  const [livePoints, setLivePoints] = useState({}); // key -> [{ t, v }]
+  const { data: live } = useApi(async () => {
+    const res = await monitoringApi.live();
+    const updates = [];
+    for (const d of res?.devices ?? []) {
+      if (d.vibrationSensorId && d.vibrationLevel != null && d.vibrationReadingAt) updates.push([d.vibrationSensorId, d.vibrationReadingAt, d.vibrationLevel]);
+      if (d.flowRate != null && d.flowReadingAt) updates.push([`flow:${d.id}`, d.flowReadingAt, d.flowRate]);
+    }
+    if (updates.length) {
+      setLivePoints((prev) => {
+        let next = prev;
+        for (const [key, at, v] of updates) {
+          const t = Date.parse(at);
+          const pts = next[key] ?? [];
+          if (pts.length && pts[pts.length - 1].t >= t) continue;
+          next = { ...next, [key]: [...pts, { t, v }].slice(-1200) };
+        }
+        return next;
+      });
+    }
+    return res;
+  }, [], { pollMs: 3000 });
 
   if (loading) return <Screen scroll={false}><Loading label="Loading live readings…" /></Screen>;
   if (error && !data) return <Screen onRefresh={refresh} refreshing={refreshing}><ErrorState error={error} onRetry={refresh} /></Screen>;
@@ -103,18 +196,48 @@ export default function MonitoringScreen() {
     );
   }
 
-  const device = devices[0];
-  const flow = device.flow;
-  const offline = device.connectionStatus !== 'online';
-  const flowPoints = readings.filter((r) => r.readingType === 'flow' && r.deviceId === device.id).map((r) => ({ t: Date.parse(r.recordedAt), v: r.flowRate }));
-  const usedInWindow = readings.filter((r) => r.readingType === 'flow' && r.deviceId === device.id).reduce((s, r) => s + (r.waterUsage ?? 0), 0);
+  // Water flow comes from whichever device has a flow sensor (piezo-only devices have none).
+  const flowDevice = devices.find((d) => d.flow) ?? null;
+  const flow = flowDevice?.flow ?? null;
+  const offline = flowDevice ? flowDevice.connectionStatus !== 'online' : true;
+  // "Now" = the server time of the latest live poll (or the newest reading), so the
+  // render stays pure.
+  const nowMs = live?.serverTime ? Date.parse(live.serverTime) : readings.length ? Date.parse(readings[readings.length - 1].recordedAt) : 0;
+  const windowStart = nowMs - minutes * 60000;
+  const storedFlow = flowDevice ? readings.filter((r) => r.readingType === 'flow' && r.deviceId === flowDevice.id) : [];
+  const storedFlowPoints = storedFlow.map((r) => ({ t: Date.parse(r.recordedAt), v: r.flowRate }));
+  const storedTimes = new Set(storedFlowPoints.map((p) => p.t));
+  // Stored readings (every 60 s, averaged) plus the 3-second live rates received while this screen is open.
+  const liveFlowPoints = flowDevice ? (livePoints[`flow:${flowDevice.id}`] ?? []).filter((p) => p.t >= windowStart && !storedTimes.has(p.t)) : [];
+  const flowPoints = [...storedFlowPoints, ...liveFlowPoints].sort((a, b) => a.t - b.t);
+  const usedInWindow = storedFlow.reduce((s, r) => s + (r.waterUsage ?? 0), 0);
+  // Gauge: the 3-second live rate when it is newer than the last stored reading.
+  const liveFlow = flowDevice ? (live?.devices ?? []).find((x) => x.id === flowDevice.id) : null;
+  const flowIsLive = !offline && liveFlow?.flowRate != null && liveFlow.flowReadingAt > (flow?.lastReadingAt ?? '');
+  const gaugeFlow = flowIsLive ? liveFlow.flowRate : flow?.flowRate ?? null;
   const fs = lookup(FLOW_STATUS, flow?.status);
+  // One vibration graph per piezo sensor, on every linked device.
+  const piezos = devices.flatMap((d) =>
+    (d.vibrations ?? (d.vibration ? [d.vibration] : [])).map((v) => {
+      const devOffline = d.connectionStatus !== 'online';
+      const liveD = (live?.devices ?? []).find((x) => x.id === d.id && x.vibrationSensorId === v.sensorId);
+      // Use the 3-second live value when it is newer than the last stored reading.
+      const useLive = !devOffline && liveD?.vibrationReadingAt && liveD.vibrationReadingAt > (v.lastReadingAt ?? '');
+      const sensor = useLive ? { ...v, level: liveD.vibrationLevel, lastReadingAt: liveD.vibrationReadingAt, abnormal: v.limit != null && liveD.vibrationLevel > v.limit } : v;
+      const stored = readings
+        .filter((r) => r.readingType === 'vibration' && r.deviceId === d.id && r.vibrationLevel != null && (r.sensorId ? r.sensorId === v.sensorId : v.sensorId === d.vibration?.sensorId))
+        .map((r) => ({ t: Date.parse(r.recordedAt), v: r.vibrationLevel }));
+      const points = [...stored, ...(livePoints[v.sensorId] ?? []).filter((p) => p.t >= windowStart)].sort((a, b) => a.t - b.t);
+      return { key: v.sensorId, device: d, sensor, points, offline: devOffline };
+    }),
+  );
 
   return (
     <Screen onRefresh={refresh} refreshing={refreshing}>
-      <PageHeader title="Monitoring" subtitle="Live readings from your SeeWater device" right={<SourcesTag sources={data.sources} />} />
+      <PageHeader title="Monitoring" subtitle={devices.length > 1 ? `Live readings from your ${devices.length} SeeWater devices` : 'Live readings from your SeeWater device'} right={<SourcesTag sources={data.sources} />} />
       <StaleBanner error={error} />
 
+      {flowDevice ? (
       <Card style={{ alignItems: 'center', paddingTop: space.xl }}>
         <View style={[styles.rowBetween, { alignSelf: 'stretch', marginBottom: space.md }]}>
           <View style={{ flex: 1 }}>
@@ -123,7 +246,12 @@ export default function MonitoringScreen() {
           </View>
           <DataSourceTag state={flow?.dataState} />
         </View>
-        <FlowGauge value={flow?.flowRate ?? null} warning={flow?.warningLevel} critical={flow?.criticalLevel} />
+        <FlowGauge value={gaugeFlow} warning={flow?.warningLevel} critical={flow?.criticalLevel} />
+        {flowIsLive ? (
+          <Text style={[type.small, { marginTop: space.xs }]}>
+            {`Live · updates every 3 s · ${new Date(liveFlow.flowReadingAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}
+          </Text>
+        ) : null}
         <View style={styles.gaugeLegend}>
           <Pill label={fs.label} tone={fs.tone} dot />
           {flow?.warningLevel != null ? <Text style={type.small}>High above {fmtFlow(flow.warningLevel)}</Text> : null}
@@ -134,10 +262,19 @@ export default function MonitoringScreen() {
           </Notice>
         ) : null}
       </Card>
+      ) : null}
 
       <SectionHeader title="Leak check" />
-      <LeakCheck device={device} continuousFlowMinutes={data.continuousFlowMinutes} leakMinFlowRate={data.leakMinFlowRate} />
+      <LeakCheck piezos={piezos} flowOnline={Boolean(flowDevice) && !offline} continuousFlowMinutes={data.continuousFlowMinutes} leakMinFlowRate={data.leakMinFlowRate} />
 
+      {/* IOT: level is the peak piezo reading (0–1023) the ESP32 sent in its last report window. */}
+      {piezos.length ? <SectionHeader title={piezos.length > 1 ? `Pipe vibration · ${piezos.length} sensors` : 'Pipe vibration'} /> : null}
+      {piezos.map((p) => (
+        <VibrationCard key={p.key} sensor={p.sensor} points={p.points} offline={p.offline} deviceName={devices.length > 1 ? p.device.deviceName : null} />
+      ))}
+
+      {flowDevice ? (
+      <>
       <SectionHeader title="Flow history" />
       <Card>
         <Segmented options={WINDOWS} value={minutes} onChange={setMinutes} style={{ marginBottom: space.lg }} />
@@ -148,7 +285,9 @@ export default function MonitoringScreen() {
           thresholds={flow?.warningLevel != null ? [{ v: flow.warningLevel, label: 'High', color: colors.warn }] : []}
         />
         <Text style={[type.small, { marginTop: space.sm }]}>
-          {flowPoints.length ? `${flowPoints.length} readings · about ${fmtLiters(usedInWindow)} used in this period` : 'No readings in this period.'}
+          {flowPoints.length
+            ? `${storedFlowPoints.length} saved readings${liveFlowPoints.length ? ` + ${liveFlowPoints.length} live` : ''} · about ${fmtLiters(usedInWindow)} used in this period`
+            : 'No readings in this period.'}
         </Text>
       </Card>
 
@@ -160,18 +299,24 @@ export default function MonitoringScreen() {
           <Text style={type.small}>No flow readings received today yet.</Text>
         )}
       </Card>
+      </>
+      ) : null}
 
-      <SectionHeader title="Device & sensors" />
-      <Card>
-        <DeviceRow device={device} />
-        {/* IOT: signalStrength = WiFi.RSSI() sent in the ESP32 heartbeat. If the device has a
-            battery/UPS, send batteryLevel (0–100) too and add a "Battery" KeyValue here. */}
-        <KeyValue label="Signal strength" value={device.signalStrength != null ? `${device.signalStrength} dBm` : '—'} />
-        <KeyValue label="Flow sensor" value={flow ? `${flow.location} · updated ${fmtRelative(flow.lastReadingAt)}` : 'Not installed'} />
-        <KeyValue label="Vibration sensor" value={device.vibration ? `${device.vibration.location} · ${device.vibration.baselineConfigured ? 'calibrated' : 'not calibrated'}` : 'Not installed'} />
-        <KeyValue label="Water valve" value={device.valve ? (device.valve.status === 'unknown' ? 'State not reported yet' : device.valve.status === 'closed' ? 'Closed' : 'Open') : 'Not installed'} />
-        <Button title="Valve control" icon="git-commit" variant="secondary" onPress={() => router.push('/valve')} style={{ marginTop: space.lg }} />
-      </Card>
+      <SectionHeader title={devices.length > 1 ? `Devices & sensors · ${devices.length} devices` : 'Device & sensors'} />
+      {devices.map((d) => (
+        <Card key={d.id} style={{ marginBottom: space.md }}>
+          <DeviceRow device={d} />
+          {/* IOT: signalStrength = WiFi.RSSI() sent in the ESP32 heartbeat. */}
+          <KeyValue label="Signal strength" value={d.signalStrength != null ? `${d.signalStrength} dBm` : '—'} />
+          {d.flow ? <KeyValue label="Flow sensor" value={`${d.flow.location} · updated ${fmtRelative(d.flow.lastReadingAt)}`} /> : null}
+          <KeyValue
+            label={(d.vibrations ?? []).length > 1 ? 'Vibration sensors' : 'Vibration sensor'}
+            value={(d.vibrations ?? []).length ? d.vibrations.map((v) => `${piezoName(v)} (${v.baselineConfigured ? 'calibrated' : 'not calibrated'})`).join(', ') : 'Not added yet'}
+          />
+          {d.valve ? <KeyValue label="Water valve" value={d.valve.status === 'unknown' ? 'State not reported yet' : d.valve.status === 'closed' ? 'Closed' : 'Open'} /> : null}
+        </Card>
+      ))}
+      {devices.some((d) => d.valve) ? <Button title="Valve control" icon="git-commit" variant="secondary" onPress={() => router.push('/valve')} style={{ marginBottom: space.md }} /> : null}
 
       <SectionHeader title="Sensor activity" />
       <Card style={{ paddingVertical: space.sm }}>
@@ -198,6 +343,7 @@ export default function MonitoringScreen() {
 
 const styles = themedStyles(() => ({
   rowBetween: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  vibValue: { ...type.heading, ...type.number, fontSize: 32, lineHeight: 38, marginVertical: 2 },
   icon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   gaugeLegend: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm },
   activity: { flexDirection: 'row', gap: space.md, paddingVertical: space.sm, alignItems: 'flex-start' },

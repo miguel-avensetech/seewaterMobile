@@ -59,7 +59,12 @@ export function AuthProvider({ children }) {
           throw err;
         }
       },
-      signUp: (body) => authApi.signUp(body),
+      // No email verification: sign-up returns a session, so the user is signed in at once.
+      signUp: async (body) => {
+        const res = await authApi.signUp(body);
+        if (res?.token) await applySession(res);
+        return res;
+      },
       verifyEmail: async (email, code) => applySession(await authApi.verifyEmail(email, code)),
       updateUser: async (user) => {
         await secureStore.set(USER_KEY, JSON.stringify(user));

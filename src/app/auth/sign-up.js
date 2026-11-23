@@ -23,7 +23,9 @@ export default function SignUpScreen() {
       onSubmit: async (v) => {
         const email = v.email.trim().toLowerCase();
         const res = await signUp({ fullName: v.fullName.trim(), email, phone: v.phone.trim(), address: v.address.trim(), password: v.password });
-        router.replace({ pathname: '/auth/verify', params: { email, linked: res.linkedToExistingRecord ? '1' : '' } });
+        // Signed in straight away (no email verification). Older servers still ask for a code.
+        if (res?.token) router.replace('/');
+        else router.replace({ pathname: '/auth/verify', params: { email, linked: res.linkedToExistingRecord ? '1' : '' } });
       },
     },
   );

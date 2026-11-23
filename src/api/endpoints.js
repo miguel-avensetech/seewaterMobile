@@ -31,6 +31,8 @@ export const deviceApi = {
 
 export const monitoringApi = {
   get: (minutes) => request('/monitoring', { query: { minutes } }),
+  // Live values from the Realtime Database (the ESP32 updates them every 3 s).
+  live: () => request('/live'),
 };
 
 export const alertApi = {
