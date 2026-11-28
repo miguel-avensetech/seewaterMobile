@@ -4,6 +4,7 @@ import { request } from './client';
 export const authApi = {
   signUp: (body) => request('/auth/signup', { method: 'POST', body, auth: false }),
   verifyEmail: (email, code) => request('/auth/verify-email', { method: 'POST', body: { email, code }, auth: false }),
+  emailStatus: () => request('/auth/email-status', { auth: false }),
   resendCode: (email) => request('/auth/resend-verification', { method: 'POST', body: { email }, auth: false }),
   signIn: (email, password) => request('/auth/login', { method: 'POST', body: { email, password }, auth: false }),
   me: () => request('/auth/me'),
@@ -72,4 +73,28 @@ export const mcwdApi = {
 export const feedbackApi = {
   list: () => request('/feedback'),
   create: (body) => request('/feedback', { method: 'POST', body }),
+};
+
+// Address lists (PSGC). Public, cached for the session: they rarely change.
+const placeCache = new Map();
+const cachedPlaces = (path) => {
+  if (!placeCache.has(path)) {
+    placeCache.set(
+      path,
+      request(path, { auth: false }).then(
+        (r) => r.items,
+        (err) => {
+          placeCache.delete(path);
+          throw err;
+        },
+      ),
+    );
+  }
+  return placeCache.get(path);
+};
+
+export const placesApi = {
+  provinces: () => cachedPlaces('/places/provinces'),
+  cities: (provinceCode) => cachedPlaces(`/places/provinces/${provinceCode}/cities`),
+  barangays: (cityCode) => cachedPlaces(`/places/cities/${cityCode}/barangays`),
 };

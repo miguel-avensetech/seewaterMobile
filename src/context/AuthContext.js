@@ -59,7 +59,7 @@ export function AuthProvider({ children }) {
           throw err;
         }
       },
-      // No email verification: sign-up returns a session, so the user is signed in at once.
+      // Sign-up emails a 6-digit code (verify screen); a server that returns a session signs in at once.
       signUp: async (body) => {
         const res = await authApi.signUp(body);
         if (res?.token) await applySession(res);

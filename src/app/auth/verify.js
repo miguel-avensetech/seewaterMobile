@@ -19,6 +19,15 @@ export default function VerifyEmailScreen() {
   const toast = useToast();
   const [cooldown, setCooldown] = useState(RESEND_SECONDS);
   const [resending, setResending] = useState(false);
+  // false = the server can't send email yet (no mail account set up): say so plainly.
+  const [emailConfigured, setEmailConfigured] = useState(true);
+
+  useEffect(() => {
+    authApi
+      .emailStatus()
+      .then((r) => setEmailConfigured(r.emailConfigured !== false))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) return undefined;
@@ -37,8 +46,13 @@ export default function VerifyEmailScreen() {
   async function resend() {
     setResending(true);
     try {
-      await authApi.resendCode(email);
-      toast.success('New code sent', `Check ${email}`);
+      const r = await authApi.resendCode(email);
+      if (r?.emailSent === false) {
+        setEmailConfigured(false);
+        toast.error('Email isn’t set up yet', 'The SeeWater server can’t send emails yet. Ask the administrator.');
+      } else {
+        toast.success('New code sent', `Check ${email} (and Spam)`);
+      }
       setCooldown(RESEND_SECONDS);
     } catch (err) {
       toast.error('Couldn’t resend the code', err.message);
@@ -48,10 +62,15 @@ export default function VerifyEmailScreen() {
   }
 
   return (
-    <AuthShell title="Verify your email" subtitle={`We sent a 6-digit code to ${email}. Enter it below to finish setting up your account.`}>
+    <AuthShell title="Verify your email" subtitle={`SeeWater sent a 6-digit code to ${email}. Enter it below to finish setting up your account.`}>
       {linked ? (
         <Notice tone="ok" icon="checkmark-circle" title="We found your MCWD record" style={{ marginBottom: space.lg }}>
           After verifying, your registered household and devices will appear in the app.
+        </Notice>
+      ) : null}
+      {!emailConfigured ? (
+        <Notice tone="warn" icon="mail-unread-outline" title="Email sending isn’t set up yet" style={{ marginBottom: space.lg }}>
+          The SeeWater server has no email account configured, so no code was emailed. Ask the administrator to set it up, then tap Resend code.
         </Notice>
       ) : null}
       {form.formError ? <Notice tone="crit" icon="alert-circle" title={form.formError} style={{ marginBottom: space.lg }} /> : null}
@@ -77,7 +96,7 @@ export default function VerifyEmailScreen() {
         disabled={cooldown > 0}
         style={{ marginTop: space.sm }}
       />
-      <Text style={[type.small, { textAlign: 'center', marginTop: space.md }]}>The code expires after 15 minutes. Check your spam folder if you don’t see it.</Text>
+      <Text style={[type.small, { textAlign: 'center', marginTop: space.md }]}>The email comes from “SeeWater”. The code expires after 15 minutes. Check your Spam folder if you don’t see it.</Text>
     </AuthShell>
   );
 }
