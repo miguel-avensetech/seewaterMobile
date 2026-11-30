@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { ToastProvider } from '../context/ToastContext';
+import { WebFrame } from '../components/WebFrame';
 import { NotificationBridge } from '../components/NotificationBridge';
 import { colors, ThemeProvider, useTheme } from '../theme';
 
@@ -65,11 +66,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <ToastProvider>
-          <AuthProvider>
-            <RootNavigator />
-          </AuthProvider>
-        </ToastProvider>
+        <WebFrame>
+          <ToastProvider>
+            <AuthProvider>
+              <RootNavigator />
+            </AuthProvider>
+          </ToastProvider>
+        </WebFrame>
       </ThemeProvider>
     </SafeAreaProvider>
   );

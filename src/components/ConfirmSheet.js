@@ -60,7 +60,7 @@ export function ConfirmSheet({ visible, onClose, onConfirm, title, message, conf
 
 const styles = themedStyles(() => ({
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.backdrop },
-  sheet: { marginTop: 'auto', backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.xl },
+  sheet: { marginTop: 'auto', width: '100%', maxWidth: 600, alignSelf: 'center', backgroundColor: colors.surface, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, padding: space.xl },
   grabber: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: colors.lineStrong, marginBottom: space.lg },
   icon: { alignSelf: 'center', width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginBottom: space.md },
   error: { marginTop: space.md, padding: space.md, borderRadius: radius.md, backgroundColor: colors.critBg, color: colors.critDark, fontSize: 13.5, fontWeight: '600', textAlign: 'center' },

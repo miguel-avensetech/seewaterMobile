@@ -20,6 +20,8 @@
       "package": "ph.seewater.homeowner"
     },
     "web": {
+      "bundler": "metro",
+      "output": "single",
       "favicon": "./assets/favicon.png"
     },
     "plugins": [

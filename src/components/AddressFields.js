@@ -203,7 +203,7 @@ const styles = themedStyles(() => ({
   disabled: { opacity: 0.55 },
   value: { flex: 1, fontSize: 16, color: colors.ink },
   error: { fontSize: 12.5, fontWeight: '600', color: colors.critDark, marginTop: 5 },
-  sheet: { flex: 1, backgroundColor: colors.canvas, paddingHorizontal: space.lg },
+  sheet: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center', backgroundColor: colors.canvas, paddingHorizontal: space.lg },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
   searchBox: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.surface, paddingHorizontal: space.md, marginBottom: space.sm },
   searchInput: { flex: 1, fontSize: 16, color: colors.ink, paddingVertical: 10 },
