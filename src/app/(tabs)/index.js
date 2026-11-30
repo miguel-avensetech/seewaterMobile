@@ -83,8 +83,8 @@ function EmergencyStop({ devices, onDone }) {
   const [busy, setBusy] = useState(false);
   const withValve = devices.filter((d) => d.valve);
   if (!withValve.length) return null;
-  const valve = withValve[0].valve;
-  const device = withValve[0];
+  const device = withValve.find((d) => d.connectionStatus === 'online') ?? withValve[0];
+  const valve = device.valve;
   const pending = valve.commandStatus === 'pending';
   const closed = valve.status === 'closed';
 

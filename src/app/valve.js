@@ -55,6 +55,7 @@ export default function ValveScreen() {
   const toast = useToast();
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [valveId, setValveId] = useState(null);
   const { data, error, loading, refreshing, refresh, reload, setData } = useApi(() => valveApi.list(), [], { pollMs: 5000 });
 
   if (loading) return <Screen edges={[]}><Loading /></Screen>;
@@ -67,7 +68,8 @@ export default function ValveScreen() {
     );
   }
 
-  const valve = data.items[0];
+  // Several valves (more than one main unit): the chosen one, else the first that is online.
+  const valve = data.items.find((v) => v.id === valveId) ?? data.items.find((v) => v.device.connectionStatus === 'online') ?? data.items[0];
   const state = STATE[valve.status] ?? STATE.unknown;
   const t = tones[state.tone];
   const pending = valve.commandStatus === 'pending';
@@ -112,6 +114,14 @@ export default function ValveScreen() {
   return (
     <Screen edges={[]} onRefresh={refresh} refreshing={refreshing}>
       <StaleBanner error={error} />
+
+      {data.items.length > 1 ? (
+        <View style={styles.picker}>
+          {data.items.map((v) => (
+            <Button key={v.id} title={v.device.deviceName} variant={v.id === valve.id ? 'primary' : 'secondary'} onPress={() => setValveId(v.id)} style={{ flex: 1 }} />
+          ))}
+        </View>
+      ) : null}
 
       <View style={[styles.state, { backgroundColor: t.bg, borderColor: `${t.solid}40` }]} accessible accessibilityLabel={`Valve ${state.label}. ${state.text}`}>
         <View style={[styles.stateIcon, { backgroundColor: t.solid }]}>
@@ -203,7 +213,7 @@ export default function ValveScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.historyTitle}>{c.emergency ? 'Emergency stop' : c.action === 'close' ? 'Close valve' : 'Open valve'}</Text>
                   <Text style={type.small}>
-                    {c.requestedByType === 'homeowner' ? 'You' : c.requestedByType === 'automatic' ? 'Automatic shutoff' : 'MCWD'} · {fmtDateTime(c.requestedAt)}
+                    {c.requestedByType === 'homeowner' ? (c.mine === false ? c.requestedByName || 'Another user' : 'You') : c.requestedByType === 'automatic' ? 'Automatic shutoff' : 'MCWD'} · {fmtDateTime(c.requestedAt)}
                   </Text>
                 </View>
                 <Pill label={st.label} tone={st.tone} />
@@ -240,6 +250,7 @@ export default function ValveScreen() {
 }
 
 const styles = themedStyles(() => ({
+  picker: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },
   state: { alignItems: 'center', borderRadius: radius.xl, borderWidth: 1, padding: space.xxl },
   stateIcon: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: space.md },
   stateLabel: { fontSize: 32, fontWeight: '900', letterSpacing: 3 },
