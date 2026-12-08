@@ -19,9 +19,9 @@ const STATE = {
 };
 
 // pending → device responded → (physical position verified, only with position feedback)
-// IOT: "Physical position verified" turns on only when the ESP32 sends positionConfirmed: true
-// in POST /api/device-api/valve-ack. Only send it if the hardware has a limit/reed switch
-// on the valve. A relay switching is not proof that the valve moved.
+// IOT: "Physical position verified" turns on when the ESP32 sends positionConfirmed: true in
+// POST /api/device-api/valve-ack, checked with the flow sensor in the same line (closed =
+// no water passing), or later when the server sees water flowing through an open valve.
 function CommandSteps({ valve }) {
   const pending = valve.commandStatus === 'pending';
   const acked = valve.commandStatus === 'acknowledged';
@@ -41,7 +41,7 @@ function CommandSteps({ valve }) {
           <View style={{ flex: 1 }}>
             <Text style={[styles.stepLabel, !s.done && !s.waiting && { color: colors.faint }]}>{s.label}</Text>
             <Text style={type.small}>
-              {s.waiting ? 'Waiting for your SeeWater device…' : s.na ? 'Not available — your device has no valve position sensor' : s.time ? fmtDateTime(s.time) : ''}
+              {s.waiting ? 'Waiting for your SeeWater device…' : s.na ? (valve.status === 'open' ? 'Checked by the flow sensor — confirmed as soon as water runs' : 'Not confirmed — the flow sensor still sees water passing')  : s.time ? fmtDateTime(s.time) : ''}
             </Text>
           </View>
         </View>
