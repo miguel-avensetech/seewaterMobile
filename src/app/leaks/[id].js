@@ -53,6 +53,25 @@ export default function AlertDetailScreen() {
   // update readingsSchema in website/server/src/routes/deviceApi.js, then recalibrate baselines.
   const vib = readings.filter((r) => r.readingType === 'vibration' && r.vibrationLevel != null).map((r) => ({ t: Date.parse(r.recordedAt), v: r.vibrationLevel }));
 
+  async function respond(usingWater) {
+    setBusy(true);
+    try {
+      const r = await alertApi.respond(alert.id, usingWater);
+      if (usingWater) {
+        toast.success('Thanks', 'We’ll ask again if the water keeps running for another hour.');
+        reload();
+      } else {
+        toast.error('Possible leak reported', 'Shut off the water with the Valve control if you can’t find the source.');
+        if (r?.leakAlertId) router.replace(`/leaks/${r.leakAlertId}`);
+        else reload();
+      }
+    } catch (err) {
+      toast.error('Couldn’t send your answer', err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function acknowledge() {
     setBusy(true);
     try {
@@ -65,6 +84,8 @@ export default function AlertDetailScreen() {
       setBusy(false);
     }
   }
+
+  const question = alert.alertType === 'continuous_flow' && alert.alertStatus !== 'resolved';
 
   return (
     <Screen edges={[]}>
@@ -80,6 +101,20 @@ export default function AlertDetailScreen() {
         </View>
         <Text style={[type.body, { textAlign: 'center', marginTop: space.md }]}>{alert.description}</Text>
       </View>
+
+      {question ? (
+        <Card style={{ marginTop: space.lg, gap: space.md }}>
+          <Text style={type.heading}>Is someone using water right now?</Text>
+          <Text style={type.body}>A tap, shower, washing machine, hose or toilet filling. If nothing is running, the water may be leaking.</Text>
+          <Button title="Yes, we’re using water" icon="water-outline" variant="secondary" loading={busy} onPress={() => respond(true)} />
+          <Button title="No — possible leak" icon="warning-outline" variant="danger" loading={busy} onPress={() => respond(false)} />
+        </Card>
+      ) : null}
+      {alert.alertType === 'continuous_flow' && alert.homeownerAnswer ? (
+        <Notice tone={alert.homeownerAnswer === 'using_water' ? 'ok' : 'crit'} icon={alert.homeownerAnswer === 'using_water' ? 'checkmark-circle' : 'warning'} title={alert.homeownerAnswer === 'using_water' ? 'Answered: someone was using water' : 'Answered: no one was using water — reported as a possible leak'} style={{ marginTop: space.md }}>
+          {alert.answeredAt ? fmtDateTime(alert.answeredAt) : ''}
+        </Notice>
+      ) : null}
 
       <Card style={{ marginTop: space.lg }}>
         <KeyValue label="Detected" value={fmtDateTime(alert.createdAt)} />
@@ -102,6 +137,9 @@ export default function AlertDetailScreen() {
         <>
           <SectionHeader title="Expected vs. actual" />
           <Card style={{ gap: space.lg }}>
+            {alert.alertType === 'continuous_flow' && m.flowRate != null ? (
+              <Compare label="Water running without a break" expected="Short uses (under 30 min)" actual={`${m.continuousMinutes} min · ${fmtFlow(m.flowRate)}`} over />
+            ) : null}
             {alert.alertType === 'high_flow' && m.flowRate != null ? (
               <Compare label="Flow rate" expected={`≤ ${fmtFlow(m.expectedMaxFlowRate ?? m.warningLevel)}`} actual={fmtFlow(m.flowRate)} over />
             ) : null}
@@ -150,7 +188,7 @@ export default function AlertDetailScreen() {
           </Card>
           <View style={{ gap: space.sm, marginTop: space.xl }}>
             {alert.alertType !== 'device_offline' ? <Button title="Go to valve control" icon="git-commit" variant="danger" onPress={() => router.push('/valve')} /> : null}
-            {alert.alertStatus === 'open' ? <Button title="I’ve seen this alert" icon="eye-outline" variant="secondary" loading={busy} onPress={acknowledge} /> : null}
+            {alert.alertStatus === 'open' && !question ? <Button title="I’ve seen this alert" icon="eye-outline" variant="secondary" loading={busy} onPress={acknowledge} /> : null}
           </View>
         </>
       ) : null}

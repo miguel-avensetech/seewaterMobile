@@ -37,7 +37,7 @@ export function NotificationBridge() {
         const lastSeen = (await secureStore.get(LAST_SEEN_KEY)) ?? new Date().toISOString();
         const fresh = items.filter((n) => n.sentAt > lastSeen && wantsPhoneAlert(prefs.current, n.notificationType)).reverse();
         for (const n of fresh) {
-          await showLocalNotification({ title: n.title, body: n.message, data: { notificationId: n.id }, urgent: ['possible_leak', 'high_flow'].includes(n.notificationType) });
+          await showLocalNotification({ title: n.title, body: n.message, data: { notificationId: n.id }, urgent: ['possible_leak', 'vibration_anomaly', 'high_flow'].includes(n.notificationType) });
         }
         const newest = items[0]?.sentAt;
         await secureStore.set(LAST_SEEN_KEY, newest && newest > lastSeen ? newest : lastSeen);

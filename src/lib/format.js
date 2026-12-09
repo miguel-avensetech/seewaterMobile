@@ -7,7 +7,9 @@ export function fmtNumber(v, digits = 0) {
 
 export const fmtLiters = (v) => (v == null ? '—' : `${fmtNumber(v, v === 0 || Math.abs(v) >= 10 ? 0 : 1)} L`);
 export const fmtPeso = (v) => (v == null ? '—' : `₱${fmtNumber(v, 2)}`);
-export const fmtFlow = (v) => (v == null ? '—' : `${fmtNumber(v, 1)} L/min`);
+// Two decimals below 1 L/min, so a small flow (a drip, a test) never reads as 0.0.
+export const flowDigits = (v) => (v != null && v > 0 && v < 1 ? 2 : 1);
+export const fmtFlow = (v) => (v == null ? '—' : `${fmtNumber(v, flowDigits(v))} L/min`);
 
 export function fmtPct(v) {
   if (v == null || !Number.isFinite(v)) return null;

@@ -129,7 +129,7 @@ function VibrationCard({ sensor: vib, points, offline, deviceName }) {
             {vib.lastReadingAt
               ? offline
                 ? `Device offline. Last reading ${fmtRelative(vib.lastReadingAt)}.`
-                : `Live · updates every 3 s · ${new Date(vib.lastReadingAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`
+                : `Live · updates every 2 s · ${new Date(vib.lastReadingAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`
               : 'No vibration readings received yet.'}
           </Text>
         </View>
@@ -158,7 +158,7 @@ export default function MonitoringScreen() {
   // send a heartbeat well within DEVICE_ONLINE_WINDOW_MINUTES (server default 5 min) or the
   // device is shown as Offline.
   const { data, error, loading, refreshing, refresh } = useApi(() => monitoringApi.get(minutes), [minutes], { pollMs: 15000 });
-  // Live values every 3 s (Realtime Database): piezo levels kept per sensor, and flow
+  // Live values every 2 s (Realtime Database): piezo levels kept per sensor, and flow
   // rate kept per device under `flow:<deviceId>`; each is added to its chart as it arrives.
   const [livePoints, setLivePoints] = useState({}); // key -> [{ t, v }]
   const { data: live } = useApi(async () => {
@@ -181,7 +181,7 @@ export default function MonitoringScreen() {
       });
     }
     return res;
-  }, [], { pollMs: 3000 });
+  }, [], { pollMs: 2000 });
 
   if (loading) return <Screen scroll={false}><Loading label="Loading live readings…" /></Screen>;
   if (error && !data) return <Screen onRefresh={refresh} refreshing={refreshing}><ErrorState error={error} onRetry={refresh} /></Screen>;
@@ -249,7 +249,7 @@ export default function MonitoringScreen() {
         <FlowGauge value={gaugeFlow} warning={flow?.warningLevel} critical={flow?.criticalLevel} />
         {flowIsLive ? (
           <Text style={[type.small, { marginTop: space.xs }]}>
-            {`Live · updates every 3 s · ${new Date(liveFlow.flowReadingAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}
+            {`Live · updates every 2 s · ${new Date(liveFlow.flowReadingAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}
           </Text>
         ) : null}
         <View style={styles.gaugeLegend}>

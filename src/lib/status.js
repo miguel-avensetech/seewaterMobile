@@ -27,7 +27,9 @@ export const FLOW_STATUS = {
 
 export const ALERT_TYPE = {
   possible_leak: { label: 'Possible leak', icon: 'water', tone: 'crit' },
+  vibration_anomaly: { label: 'Vibration anomaly', icon: 'pulse', tone: 'crit' },
   high_flow: { label: 'High water flow', icon: 'speedometer', tone: 'warn' },
+  continuous_flow: { label: 'Water running for 30+ minutes', icon: 'time', tone: 'warn' },
   device_offline: { label: 'Device offline', icon: 'cloud-offline', tone: 'neutral' },
   // IOT: Not raised by the server yet. A good trigger: the ESP32 detects a stuck or disconnected
   // piezo/flow sensor (e.g. a constant 0 or 1023) and reports it, and the server then creates this alert.
@@ -48,6 +50,7 @@ export const ALERT_STATUS = {
 
 export const NOTIFICATION_TYPE = {
   possible_leak: { icon: 'water', tone: 'crit', label: 'Leak alert' },
+  vibration_anomaly: { icon: 'pulse', tone: 'crit', label: 'Anomaly' },
   high_flow: { icon: 'speedometer', tone: 'warn', label: 'High flow' },
   usage_threshold: { icon: 'flag', tone: 'warn', label: 'Daily limit' },
   device_offline: { icon: 'cloud-offline', tone: 'neutral', label: 'Device' },
@@ -101,6 +104,17 @@ export const RECOMMENDATIONS = {
     'If water keeps flowing with everything off, shut off the water using the Valve control.',
     'Look for damp walls, floors, ceilings or the sound of running water near the sensor location.',
     'Contact a licensed plumber or MCWD to inspect hidden pipes.',
+  ],
+  vibration_anomaly: [
+    'A piezo sensor has stayed in the red for 10 seconds: the pipe near it is shaking much more than normal.',
+    'Listen and look near that sensor for running or spraying water, damp spots or a burst pipe.',
+    'If you find water escaping, shut off the water using the Valve control.',
+    'If nothing is wrong, the vibration may come from nearby machinery; tell MCWD so the sensor can be recalibrated.',
+  ],
+  continuous_flow: [
+    'Check whether anyone is using water: taps, shower, washing machine, garden hose.',
+    'Listen for a toilet that keeps refilling — a common hidden leak.',
+    'If nothing is running, answer “No” above and shut off the water with the Valve control.',
   ],
   high_flow: [
     'Check for taps, hoses, toilets or appliances that were left running.',

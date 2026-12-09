@@ -22,7 +22,7 @@ export default function NotificationDetailScreen() {
   const t = lookup(NOTIFICATION_TYPE, data.notificationType);
   const actions = [];
   if (data.alertId) actions.push({ title: 'View alert details', icon: 'document-text-outline', onPress: () => router.push(`/leaks/${data.alertId}`) });
-  if (['possible_leak', 'high_flow', 'valve'].includes(data.notificationType)) actions.push({ title: 'Valve control', icon: 'git-commit', onPress: () => router.push('/valve') });
+  if (['possible_leak', 'vibration_anomaly', 'high_flow', 'valve'].includes(data.notificationType)) actions.push({ title: 'Valve control', icon: 'git-commit', onPress: () => router.push('/valve') });
   if (data.notificationType === 'device_offline') actions.push({ title: 'Check device status', icon: 'pulse', onPress: () => router.push('/monitoring') });
   if (data.notificationType === 'usage_threshold') actions.push({ title: 'See today’s usage', icon: 'bar-chart', onPress: () => router.push('/insights') }, { title: 'Change my daily limit', icon: 'flag-outline', onPress: () => router.push('/profile/notifications') });
   if (data.notificationType === 'interruption') actions.push({ title: 'View water interruptions', icon: 'construct-outline', onPress: () => router.push('/interruptions') });

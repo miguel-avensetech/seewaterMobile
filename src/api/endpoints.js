@@ -25,6 +25,8 @@ export const deviceApi = {
   // POST /api/device-api/heartbeat.
   list: () => request('/devices'),
   link: (activationCode, address) => request('/devices/link', { method: 'POST', body: { activationCode, address } }),
+  // "Use this device": from now on the unit records litres, history and alerts for me only.
+  use: (id) => request(`/devices/${id}/use`, { method: 'POST' }),
   // IOT: If you add in-app Wi-Fi setup (see app/activate.js), add any matching backend
   // call here, e.g. provisioningStatus: (id) => request(`/devices/${id}/provisioning`).
   // That route doesn't exist yet on website/server/src/routes/mobile/data.js.
@@ -32,7 +34,7 @@ export const deviceApi = {
 
 export const monitoringApi = {
   get: (minutes) => request('/monitoring', { query: { minutes } }),
-  // Live values from the Realtime Database (the ESP32 updates them every 3 s).
+  // Live values from the Realtime Database (the ESP32 updates them every 2 s).
   live: () => request('/live'),
 };
 
@@ -40,6 +42,8 @@ export const alertApi = {
   list: (query) => request('/alerts', { query }),
   get: (id) => request(`/alerts/${id}`),
   acknowledge: (id) => request(`/alerts/${id}/acknowledge`, { method: 'POST' }),
+  // "Are you using water?" after 30+ minutes of continuous flow.
+  respond: (id, usingWater) => request(`/alerts/${id}/respond`, { method: 'POST', body: { usingWater } }),
 };
 
 export const notificationApi = {

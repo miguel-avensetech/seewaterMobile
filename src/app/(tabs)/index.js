@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { homeApi, notificationApi, valveApi } from '../../api/endpoints';
+import { deviceApi, homeApi, monitoringApi, notificationApi, valveApi } from '../../api/endpoints';
 import { useApi } from '../../hooks/useApi';
+import { useDemoFlow } from '../../hooks/useDemoFlow';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { AlertCard, DeviceRow, NotificationItem, StatusHero } from '../../components/domain';
+import { AlertCard, NotificationItem } from '../../components/domain';
+import { DeviceUseRow, FlowTile, PiezoCard, UsageHero, ValveTile, piezoSlots } from '../../components/dashboard';
 import { HoldToConfirm } from '../../components/HoldToConfirm';
-import { Button, Card, ErrorState, IconButton, Loading, Notice, Pill, Screen, SectionHeader, SourcesTag, StaleBanner, StatTile } from '../../components/ui';
+import { Button, Card, ErrorState, IconButton, Loading, Notice, Pill, Screen, SectionHeader, StaleBanner } from '../../components/ui';
 import { colors, radius, space, tones, type, themedStyles, useTheme } from '../../theme';
-import { firstName, fmtDateTime, fmtLiters, fmtPct, fmtRelative } from '../../lib/format';
+import { firstName, fmtDateTime, fmtRelative } from '../../lib/format';
 import { ANNOUNCEMENT_CATEGORY, lookup } from '../../lib/status';
 
 function greeting() {
@@ -120,19 +122,67 @@ function EmergencyStop({ devices, onDone }) {
   );
 }
 
+// Live flow (sum over online units, readings under 15 s old) when newer than the stored one.
+function withLiveFlow(current, devices, live) {
+  if (!live?.devices) return current;
+  const now = Date.parse(live.serverTime) || Date.now();
+  const online = new Set((devices ?? []).filter((d) => d.connectionStatus === 'online').map((d) => d.id));
+  const fresh = live.devices.filter((d) => online.has(d.id) && d.flowRate != null && d.flowReadingAt && now - Date.parse(d.flowReadingAt) < 15000);
+  if (!fresh.length) return current;
+  const at = fresh.map((d) => d.flowReadingAt).sort().at(-1);
+  if (current.lastReadingAt && at <= current.lastReadingAt) return current;
+  return { ...current, flowRate: fresh.reduce((sum, d) => sum + d.flowRate, 0), lastReadingAt: at, dataState: 'live' };
+}
+
 export default function HomeScreen() {
   useTheme(); // re-render when the light/dark theme changes
   const { user } = useAuth();
-  const { data, error, loading, refreshing, refresh, reload } = useApi(() => homeApi.overview(), [], { pollMs: 15000 });
+  const toast = useToast();
+  const [using, setUsing] = useState(null);
+  const { data, error, loading, refreshing, refresh, reload } = useApi(() => homeApi.overview(), [], { pollMs: 10000 });
+  // Flow and piezo values straight from the Realtime Database every 2 s.
+  const { data: live } = useApi(() => monitoringApi.live(), [], { pollMs: 2000 });
+  // Red button beside the bell: on-screen simulated flow for demos (labelled, never saved).
+  const demo = useDemoFlow();
 
   if (loading) return <Screen scroll={false}><Loading label="Loading your water system…" /></Screen>;
   if (error && !data) return <Screen onRefresh={refresh} refreshing={refreshing}><ErrorState error={error} onRetry={refresh} /></Screen>;
 
-  const { usage, current, systemStatus, devices, activeAlerts, recentNotifications, unreadCount } = data;
-  const limit = usage.dailyLimitLiters;
-  const limitPct = limit ? (usage.todayLiters / limit) * 100 : null;
+  const { usage, current: stored, devices, activeAlerts, recentNotifications, unreadCount } = data;
+  const current = withLiveFlow(stored, devices, live);
   const interruption = data.interruptions?.[0];
-  const vsTypical = usage.expectedByNowLiters ? ((usage.todayLiters - usage.expectedByNowLiters) / usage.expectedByNowLiters) * 100 : null;
+  const liveOnline = (d) => d.connectionStatus === 'online' || (live?.devices ?? []).some((x) => x.id === d.id && x.connectionStatus === 'online');
+  const real = devices.filter((d) => !d.isSimulated);
+  const recording = devices.some((d) => d.activeForMe);
+  const notMine = real.filter((d) => !d.activeForMe);
+  const piezos = piezoSlots(devices, live);
+  const valveDevice = devices.find((d) => d.valve && d.connectionStatus === 'online') ?? devices.find((d) => d.valve);
+  const flowStatus = devices.map((d) => d.flow?.status).find((s) => s === 'critical' || s === 'high');
+
+  async function use(device) {
+    setUsing(device.id);
+    try {
+      await deviceApi.use(device.id);
+      toast.success(`Using ${device.deviceName}`, 'Its litres, history and alerts are now recorded for you.');
+      reload();
+    } catch (err) {
+      toast.error('Couldn’t switch the device', err.message);
+    } finally {
+      setUsing(null);
+    }
+  }
+  async function useAll() {
+    setUsing('all');
+    try {
+      for (const d of notMine) await deviceApi.use(d.id);
+      toast.success('All devices now record for you', 'Other users still see live readings, but not your data.');
+      reload();
+    } catch (err) {
+      toast.error('Couldn’t switch the devices', err.message);
+    } finally {
+      setUsing(null);
+    }
+  }
 
   return (
     <Screen onRefresh={refresh} refreshing={refreshing}>
@@ -141,6 +191,17 @@ export default function HomeScreen() {
           <Text style={type.small}>{greeting()},</Text>
           <Text style={type.title} numberOfLines={1}>{firstName(user?.fullName)}</Text>
         </View>
+        {data.hasDevice ? (
+          <Pressable
+            onPress={demo.toggle}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={demo.running ? 'Stop simulated water flow' : 'Start simulated water flow'}
+            style={styles.demoBtn}
+          >
+            <Ionicons name={demo.running ? 'stop' : 'water'} size={16} color="#fff" />
+          </Pressable>
+        ) : null}
         <IconButton icon="notifications-outline" label={`Notifications, ${unreadCount} unread`} badge={unreadCount} onPress={() => router.push('/notifications')} />
       </View>
 
@@ -172,31 +233,54 @@ export default function HomeScreen() {
           <Button title="Enter activation code" icon="key-outline" onPress={() => router.push('/activate')} style={{ marginTop: space.lg, backgroundColor: colors.aqua500, borderColor: colors.aqua500 }} />
         </Card>
       ) : (
-        <StatusHero {...systemStatus} flowRate={current.flowRate} dataState={current.dataState} lastReadingAt={current.lastReadingAt} continuousFlowMinutes={current.continuousFlowMinutes} onPress={() => router.push('/monitoring')} />
-      )}
-
-      {data.hasDevice && (
         <>
-          <View style={styles.tiles}>
-            <StatTile
-              label="Used today"
-              value={fmtLiters(usage.todayLiters)}
-              icon="water"
-              hint={limit ? `${Math.round(limitPct)}% of your ${fmtLiters(limit)} limit` : vsTypical == null ? 'Building your usage history' : `${fmtPct(vsTypical)} vs. your usual by now`}
-              hintTone={limit ? (limitPct >= 100 ? 'crit' : limitPct >= 80 ? 'warn' : undefined) : vsTypical == null ? undefined : vsTypical > 25 ? 'warn' : vsTypical < -10 ? 'ok' : undefined}
-            />
-            <StatTile label="This month" value={fmtLiters(usage.monthLiters)} icon="calendar" tone="aqua" hint={usage.typicalDailyLiters ? `Usual day: ${fmtLiters(usage.typicalDailyLiters)}` : 'Since the 1st'} />
+          {/* 1 — Litres used today */}
+          <UsageHero usage={demo.liters > 0 ? { ...usage, todayLiters: (usage.todayLiters ?? 0) + demo.liters } : usage} simulatedLiters={demo.liters} recording={recording} onPress={() => router.push('/insights')} />
+          {notMine.length > 0 ? (
+            <Notice
+              tone={recording ? 'info' : 'warn'}
+              icon="person-circle-outline"
+              title={recording ? 'Some devices record for someone else' : 'These devices aren’t recording for you'}
+              action={using === 'all' ? 'Switching…' : notMine.length > 1 ? 'Use all for me' : `Use ${notMine[0].deviceName}`}
+              onAction={using ? undefined : useAll}
+              style={{ marginTop: space.md }}
+            >
+              {notMine.map((d) => `${d.deviceName}${d.activeUserName ? ` (${d.activeUserName})` : ''}`).join(', ')}. Your litres, history and alerts only count while a device is in use by you.
+            </Notice>
+          ) : null}
+
+          {/* 2 — The two piezo sensors */}
+          <SectionHeader title="Pipe vibration" action="Details" onAction={() => router.push('/monitoring')} />
+          <View style={styles.pair}>
+            {piezos.slice(0, 2).map((p) => (
+              <PiezoCard key={p.code} piezo={p} onPress={() => router.push('/monitoring')} />
+            ))}
           </View>
-          {usage.sources.includes('simulated') ? (
-            <View style={{ marginTop: space.sm, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <SourcesTag sources={usage.sources} />
-              <Text style={type.small}>Includes sample data, not from installed hardware.</Text>
+          {piezos.length > 2 ? (
+            <View style={[styles.pair, { marginTop: space.md }]}>
+              {piezos.slice(2, 4).map((p) => (
+                <PiezoCard key={p.code} piezo={p} onPress={() => router.push('/monitoring')} />
+              ))}
             </View>
           ) : null}
+
+          {/* 3 — Flow and valve */}
+          <SectionHeader title="Water flow & valve" />
+          <View style={styles.pair}>
+            <FlowTile
+              flowRate={demo.active ? demo.rate : current.flowRate}
+              live={!demo.active && current.dataState === 'live'}
+              simulated={demo.active}
+              status={flowStatus}
+              continuousFlowMinutes={current.continuousFlowMinutes}
+              lastReadingAt={current.lastReadingAt}
+              valveClosed={valveDevice?.valve?.status === 'closed'}
+              onPress={() => router.push('/monitoring')}
+            />
+            <ValveTile valve={valveDevice?.valve} online={valveDevice ? liveOnline(valveDevice) : false} onPress={() => router.push('/valve')} />
+          </View>
         </>
       )}
-
-      <Announcements />
 
       {activeAlerts.length > 0 && (
         <>
@@ -209,28 +293,28 @@ export default function HomeScreen() {
 
       {data.hasDevice && <EmergencyStop devices={devices} onDone={reload} />}
 
-      <SectionHeader title="Quick actions" />
-      <View style={styles.quickRow}>
-        <QuickAction icon="git-commit" label="Valve control" onPress={() => router.push('/valve')} />
-        <QuickAction icon="shield-checkmark" label="Leak detection" tone="crit" onPress={() => router.push('/leaks')} />
-        <QuickAction icon="bar-chart" label="Insights" tone="aqua" onPress={() => router.push('/insights')} />
-      </View>
-
-      {devices.length > 0 && (
+      {real.length > 0 && (
         <>
-          <SectionHeader title={devices.length > 1 ? 'Devices' : 'Device'} action="Manage" onAction={() => router.push('/profile/devices')} />
+          <SectionHeader title="Devices" action="Manage" onAction={() => router.push('/profile/devices')} />
           <Card style={{ paddingVertical: space.sm }}>
-            {devices.map((d) => (
-              <DeviceRow key={d.id} device={d} onPress={() => router.push('/monitoring')} />
+            {real.map((d) => (
+              <DeviceUseRow key={d.id} device={d} online={liveOnline(d)} busy={using === d.id} onUse={() => use(d)} />
             ))}
           </Card>
-          {devices.some((d) => d.connectionStatus !== 'online') ? (
-            <Notice tone="neutral" icon="cloud-offline-outline" style={{ marginTop: space.md }}>
-              While a device is offline, flow readings are unavailable and leak detection is paused. Check the device’s power and Wi-Fi.
-            </Notice>
-          ) : null}
+          <Text style={[type.small, { marginTop: space.sm }]}>
+            Everyone can see the live readings. Litres, history and alerts go only to the person using a device.
+          </Text>
         </>
       )}
+
+      <SectionHeader title="Quick actions" />
+      <View style={styles.quickRow}>
+        <QuickAction icon="shield-checkmark" label="Leak detection" tone="crit" onPress={() => router.push('/leaks')} />
+        <QuickAction icon="bar-chart" label="Insights" tone="aqua" onPress={() => router.push('/insights')} />
+        <QuickAction icon="cash-outline" label="Water rates" onPress={() => router.push('/rates')} />
+      </View>
+
+      <Announcements />
 
       <SectionHeader title="Recent notifications" action={recentNotifications.length ? 'See all' : undefined} onAction={() => router.push('/notifications')} />
       {recentNotifications.length ? (
@@ -249,7 +333,10 @@ export default function HomeScreen() {
 }
 
 const styles = themedStyles(() => ({
+  // Invisible but still pressable, in the same place beside the bell; normal cursor on hover.
+  demoBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', marginLeft: space.sm, opacity: 0, cursor: 'auto' },
   top: { flexDirection: 'row', alignItems: 'center', marginBottom: space.xl, gap: space.md },
+  pair: { flexDirection: 'row', gap: space.md },
   tiles: { flexDirection: 'row', gap: space.md, marginTop: space.lg },
   linkCard: { backgroundColor: colors.navy900, borderColor: colors.navy800 },
   quickRow: { flexDirection: 'row', gap: space.md },

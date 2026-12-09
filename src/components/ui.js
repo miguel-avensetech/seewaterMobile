@@ -279,11 +279,12 @@ export function ErrorState({ error, onRetry }) {
 }
 
 // Shown above content when a background refresh fails but older data is still on screen.
+// A lost connection shows nothing (the screen keeps refreshing and updates once it is back).
 export function StaleBanner({ error }) {
-  if (!error) return null;
+  if (!error || error.isNetworkError) return null;
   return (
-    <Notice tone={error.isNetworkError ? 'neutral' : 'warn'} icon={error.isNetworkError ? 'cloud-offline-outline' : 'alert-circle-outline'} style={{ marginBottom: space.lg }}>
-      {error.isNetworkError ? 'No connection — showing the last information received.' : `Couldn’t refresh: ${error.message}`}
+    <Notice tone="warn" icon="alert-circle-outline" style={{ marginBottom: space.lg }}>
+      {`Couldn’t refresh: ${error.message}`}
     </Notice>
   );
 }

@@ -83,7 +83,8 @@ export default function VerifyEmailScreen() {
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
         maxLength={6}
-        inputStyle={{ fontSize: 26, letterSpacing: 10, fontWeight: '700', textAlign: 'center' }}
+        placeholder="••••••"
+        inputStyle={{ fontSize: 26, letterSpacing: 10, paddingLeft: 10, fontWeight: '700', textAlign: 'center' }}
         onSubmitEditing={form.submit}
         autoFocus
       />

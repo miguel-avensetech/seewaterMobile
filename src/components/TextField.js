@@ -1,5 +1,5 @@
 import { forwardRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, space, themedStyles } from '../theme';
 
@@ -55,7 +55,10 @@ const styles = themedStyles(() => ({
   box: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.lineStrong, backgroundColor: colors.surface, paddingHorizontal: space.md },
   focused: { borderColor: colors.ocean500 },
   errorBox: { borderColor: colors.crit },
-  input: { flex: 1, fontSize: 16, color: colors.ink, paddingVertical: 12 },
+  // minWidth 0 lets the input shrink inside the box (otherwise large or spaced text, like the
+  // verification code, pushes it past the border); on web the box's border is the focus
+  // indicator, so the browser's own outline is removed.
+  input: { flex: 1, minWidth: 0, fontSize: 16, color: colors.ink, paddingVertical: 12, ...Platform.select({ web: { outlineStyle: 'none', outlineWidth: 0 }, default: {} }) },
   error: { fontSize: 12.5, fontWeight: '600', color: colors.critDark, marginTop: 5 },
   hint: { fontSize: 12.5, color: colors.muted, marginTop: 5 },
 }));

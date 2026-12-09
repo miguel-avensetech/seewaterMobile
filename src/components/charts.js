@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 import { colors, space, themedStyles } from '../theme';
-import { fmtNumber } from '../lib/format';
+import { flowDigits, fmtNumber } from '../lib/format';
 
 function niceMax(v) {
   if (v <= 0) return 1;
@@ -165,7 +165,7 @@ export function FlowGauge({ value, warning, critical, size = 220 }) {
   const tone = value == null ? colors.faint : critical != null && value >= critical ? colors.crit : warning != null && value >= warning ? colors.warn : colors.ocean600;
 
   return (
-    <View style={{ width: size, height: size / 2 + 34, alignItems: 'center' }} accessibilityRole="image" accessibilityLabel={value == null ? 'Current flow unavailable' : `Current flow ${fmtNumber(value, 1)} liters per minute`}>
+    <View style={{ width: size, height: size / 2 + 34, alignItems: 'center' }} accessibilityRole="image" accessibilityLabel={value == null ? 'Current flow unavailable' : `Current flow ${fmtNumber(value, flowDigits(value))} liters per minute`}>
       <Svg width={size} height={size / 2 + stroke}>
         <Path d={arc(0, 1)} stroke={colors.neutralBg} strokeWidth={stroke} fill="none" strokeLinecap="round" />
         {warning != null && <Path d={arc(f(warning), critical != null ? f(critical) : 1)} stroke={colors.warnBg} strokeWidth={stroke} fill="none" />}
@@ -173,7 +173,7 @@ export function FlowGauge({ value, warning, critical, size = 220 }) {
         {value != null && value > 0 && <Path d={arc(0, Math.max(0.01, f(value)))} stroke={tone} strokeWidth={stroke} fill="none" strokeLinecap="round" />}
       </Svg>
       <View style={styles.gaugeCenter}>
-        <Text style={[styles.gaugeValue, { color: value == null ? colors.faint : colors.ink }]}>{value == null ? '—' : fmtNumber(value, 1)}</Text>
+        <Text style={[styles.gaugeValue, { color: value == null ? colors.faint : colors.ink }]}>{value == null ? '—' : fmtNumber(value, flowDigits(value))}</Text>
         <Text style={styles.gaugeUnit}>{value == null ? 'Unavailable' : 'L/min'}</Text>
       </View>
     </View>

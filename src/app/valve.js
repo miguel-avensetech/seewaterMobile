@@ -18,10 +18,8 @@ const STATE = {
   unknown: { label: 'UNKNOWN', text: 'The device hasn’t reported the valve state yet', tone: 'neutral', icon: 'help-circle' },
 };
 
-// pending → device responded → (physical position verified, only with position feedback)
-// IOT: "Physical position verified" turns on when the ESP32 sends positionConfirmed: true in
-// POST /api/device-api/valve-ack, checked with the flow sensor in the same line (closed =
-// no water passing), or later when the server sees water flowing through an open valve.
+// pending → device responded. The valve is simply opened or closed by the relay; the
+// device's answer confirms the switch (no flow-sensor check).
 function CommandSteps({ valve }) {
   const pending = valve.commandStatus === 'pending';
   const acked = valve.commandStatus === 'acknowledged';
@@ -29,7 +27,6 @@ function CommandSteps({ valve }) {
   const steps = [
     { label: 'Command sent', done: pending || acked || failed, time: valve.requestedAt },
     { label: failed ? 'Device reported a failure' : 'Device responded', done: acked || failed, fail: failed, time: valve.acknowledgedAt, waiting: pending },
-    { label: 'Physical position verified', done: acked && valve.positionConfirmed, na: acked && !valve.positionConfirmed },
   ];
   return (
     <View style={{ gap: space.md }}>
@@ -41,7 +38,7 @@ function CommandSteps({ valve }) {
           <View style={{ flex: 1 }}>
             <Text style={[styles.stepLabel, !s.done && !s.waiting && { color: colors.faint }]}>{s.label}</Text>
             <Text style={type.small}>
-              {s.waiting ? 'Waiting for your SeeWater device…' : s.na ? (valve.status === 'open' ? 'Checked by the flow sensor — confirmed as soon as water runs' : 'Not confirmed — the flow sensor still sees water passing')  : s.time ? fmtDateTime(s.time) : ''}
+              {s.waiting ? 'Waiting for your SeeWater device…' : s.time ? fmtDateTime(s.time) : ''}
             </Text>
           </View>
         </View>
@@ -138,12 +135,6 @@ export default function ValveScreen() {
         </View>
         {valve.currentFlowRate != null ? <Text style={[type.small, { marginTop: space.sm }]}>Current flow: {fmtFlow(valve.currentFlowRate)}</Text> : null}
       </View>
-
-      {!data.positionFeedbackAvailable ? (
-        <Notice tone="info" icon="information-circle-outline" style={{ marginTop: space.lg }}>
-          Your SeeWater device confirms when it switches the valve, but it can’t physically verify the valve’s position. If water is still flowing after a shutoff, check the valve and call MCWD.
-        </Notice>
-      ) : null}
 
       {offline ? (
         <Notice tone="warn" icon="cloud-offline-outline" title="Device offline" style={{ marginTop: space.md }}>
