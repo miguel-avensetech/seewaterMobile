@@ -212,7 +212,7 @@ export default function MonitoringScreen() {
   // (e.g. read the sensors every 1–5 s and batch-POST to /api/device-api/readings every 10–15 s), and
   // send a heartbeat well within DEVICE_ONLINE_WINDOW_MINUTES (server default 5 min) or the
   // device is shown as Offline.
-  const { data, error, loading, refreshing, refresh } = useApi(() => monitoringApi.get(minutes), [minutes], { pollMs: 15000 });
+  const { data, error, loading, refreshing, refresh } = useApi(() => monitoringApi.get(minutes), [minutes], { pollMs: 30000 });
   // Live values every 2 s (Realtime Database): piezo levels kept per sensor, and flow
   // rate kept per device under `flow:<deviceId>`; each is added to its chart as it arrives.
   const [livePoints, setLivePoints] = useState({}); // key -> [{ t, v }]

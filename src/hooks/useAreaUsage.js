@@ -47,7 +47,9 @@ function integrate(prev, live, lastSaved) {
  * Pass `live` when the screen already polls monitoringApi.live(), to avoid a second poll.
  */
 export function useAreaUsage({ live: liveProp } = {}) {
-  const { data, error, loading, reload } = useApi(() => monitoringApi.get(1440), [], { pollMs: 30000 });
+  // 24 h of saved readings is heavy on the database (Firestore free plan: 50k reads/day), so it
+  // is loaded on opening and then every 5 min; litres in between come from the live feed.
+  const { data, error, loading, reload } = useApi(() => monitoringApi.get(1440), [], { pollMs: 300000 });
   const { data: ownLive } = useApi(() => monitoringApi.live(), [], { pollMs: 2000, enabled: !liveProp });
   const live = liveProp ?? ownLive;
 

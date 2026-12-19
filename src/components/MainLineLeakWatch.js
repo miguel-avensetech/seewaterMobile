@@ -12,7 +12,7 @@ import { colors, radius, space, themedStyles } from '../theme';
 import { Button } from './ui';
 
 const POLL_MS = 2000; // the live feed updates every 2 s
-const DEVICES_MS = 60000; // device names/locations rarely change
+const DEVICES_MS = 30 * 60000; // device names/locations rarely change; each load costs database reads
 
 /**
  * Watches the main line while the app is open: if the main flow sensor measures water while the

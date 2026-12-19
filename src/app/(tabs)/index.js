@@ -140,7 +140,8 @@ export default function HomeScreen() {
   const { user } = useAuth();
   const toast = useToast();
   const [using, setUsing] = useState(null);
-  const { data, error, loading, refreshing, refresh, reload } = useApi(() => homeApi.overview(), [], { pollMs: 10000 });
+  // Every 30 s (each load reads the database; live flow comes from the 2 s live feed below).
+  const { data, error, loading, refreshing, refresh, reload } = useApi(() => homeApi.overview(), [], { pollMs: 30000 });
   // Flow and piezo values straight from the Realtime Database every 2 s.
   const { data: live } = useApi(() => monitoringApi.live(), [], { pollMs: 2000 });
   // Red button beside the bell: on-screen simulated flow for demos (labelled, never saved).
