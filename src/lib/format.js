@@ -5,7 +5,8 @@ export function fmtNumber(v, digits = 0) {
   return Number(v).toLocaleString('en-PH', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
-export const fmtLiters = (v) => (v == null ? '—' : `${fmtNumber(v, v === 0 || Math.abs(v) >= 10 ? 0 : 1)} L`);
+// Litres always with 2 decimals (e.g. 0.25 L, 1,234.50 L).
+export const fmtLiters = (v) => (v == null ? '—' : `${fmtNumber(v, 2)} L`);
 export const fmtPeso = (v) => (v == null ? '—' : `₱${fmtNumber(v, 2)}`);
 // Two decimals below 1 L/min, so a small flow (a drip, a test) never reads as 0.0.
 export const flowDigits = (v) => (v != null && v > 0 && v < 1 ? 2 : 1);

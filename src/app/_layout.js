@@ -7,6 +7,7 @@ import { ToastProvider } from '../context/ToastContext';
 import { WebFrame } from '../components/WebFrame';
 import { NotificationBridge } from '../components/NotificationBridge';
 import { AnomalyModal } from '../components/AnomalyModal';
+import { MainLineLeakWatch } from '../components/MainLineLeakWatch';
 import { colors, ThemeProvider, useTheme } from '../theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -36,6 +37,7 @@ function RootNavigator() {
     <>
       {signedIn && <NotificationBridge />}
       {signedIn && <AnomalyModal />}
+      {signedIn && <MainLineLeakWatch />}
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={header()}>
         {/* Signed-out routes */}

@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { insightsApi } from '../../api/endpoints';
 import { useApi } from '../../hooks/useApi';
+import { useAreaUsage } from '../../hooks/useAreaUsage';
 import { BarChart } from '../../components/charts';
 import { Card, EmptyState, ErrorState, Loading, PageHeader, Screen, SectionHeader, Segmented, SourcesTag, StaleBanner, StatTile } from '../../components/ui';
 import { colors, radius, space, tones, type, themedStyles, useTheme } from '../../theme';
@@ -60,6 +61,42 @@ function explain(report, period) {
   return items;
 }
 
+// Today's litres per area. The main line is the household's consumption; kitchen and bathroom
+// are only their own share of it.
+function AreaBreakdown({ areas }) {
+  const { main, branches, unaccountedLiters } = areas;
+  if (!main && !branches.length) return null;
+  const rows = [
+    ...(main ? [{ key: main.id, icon: 'git-network-outline', tone: 'aqua', title: 'Main line · total', sub: main.location !== 'Main line' ? main.location : 'Whole house', liters: main.todayLiters, strong: true }] : []),
+    ...branches.map((b) => ({ key: b.id, icon: b.role === 'kitchen' ? 'restaurant-outline' : 'water-outline', tone: 'info', title: b.name, sub: b.location !== b.name ? `${b.location} · this area only` : 'This area only', liters: b.todayLiters })),
+    ...(unaccountedLiters != null ? [{ key: 'gap', icon: 'help-circle-outline', tone: unaccountedLiters > 0.5 ? 'warn' : 'neutral', title: 'Not through kitchen or bathroom', sub: 'Main line minus kitchen and bathroom', liters: unaccountedLiters }] : []),
+  ];
+  return (
+    <>
+      <SectionHeader title="Water use by area · today" />
+      <Card style={{ gap: space.md }}>
+        {rows.map((r) => (
+          <View key={r.key} style={styles.note}>
+            <View style={[styles.noteIcon, { backgroundColor: tones[r.tone].bg }]}>
+              <Ionicons name={r.icon} size={16} color={tones[r.tone].fg} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={type.subheading}>{r.title}</Text>
+              <Text style={type.small}>{r.sub}</Text>
+            </View>
+            <Text style={[type.subheading, type.number, r.strong && { color: colors.ocean700 }]}>{fmtLiters(r.liters)}</Text>
+          </View>
+        ))}
+        <Text style={type.small}>
+          {main
+            ? 'Your consumption is the main line: all water enters there. Kitchen and bathroom are parts of it, not added to it.'
+            : 'No main-line flow sensor was found, so these areas are shown separately without a household total.'}
+        </Text>
+      </Card>
+    </>
+  );
+}
+
 export default function InsightsScreen() {
   useTheme(); // re-render when the light/dark theme changes
   const [period, setPeriod] = useState('daily');
@@ -67,7 +104,8 @@ export default function InsightsScreen() {
   const [selected, setSelected] = useState(null);
 
   const query = useMemo(() => ({ period, from: toDateKey(Date.now() - (rangeDays - 1) * 86400000), to: toDateKey(Date.now()) }), [period, rangeDays]);
-  const { data, error, loading, refreshing, refresh } = useApi(() => insightsApi.get(query), [query.period, query.from]);
+  const { data, error, loading, refreshing, refresh } = useApi(() => insightsApi.get(query), [query.period, query.from], { pollMs: 30000 });
+  const areas = useAreaUsage();
 
   function changePeriod(p) {
     setPeriod(p);
@@ -80,7 +118,7 @@ export default function InsightsScreen() {
   const sel = data?.series.find((s) => s.key === selected);
 
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing}>
+    <Screen onRefresh={() => { refresh(); areas.reload(); }} refreshing={refreshing}>
       <PageHeader title="Insights" subtitle="Your water use over time, in liters" right={data ? <SourcesTag sources={data.sources} /> : null} />
       <Segmented options={PERIODS} value={period} onChange={changePeriod} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
@@ -113,6 +151,8 @@ export default function InsightsScreen() {
             />
             <StatTile label={`${PERIODS.find((p) => p.value === period).label} average`} value={fmtLiters(data.totals.averagePerBucket)} icon="analytics" tone="aqua" hint={`${data.series.length} ${unit}s`} />
           </View>
+
+          <AreaBreakdown areas={areas} />
 
           <Card style={{ marginTop: space.lg }}>
             <View style={styles.chartHead}>

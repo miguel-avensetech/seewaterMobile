@@ -1,16 +1,17 @@
 // Home dashboard blocks, in the order the home screen shows them:
 // litres used today → the two piezo sensors → flow + valve → devices.
+import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, space, tones, type, themedStyles } from '../theme';
-import { fmtFlow, fmtLiters, fmtPct, fmtRelative } from '../lib/format';
+import { fmtFlow, fmtLiters, fmtNumber, fmtPct, fmtRelative } from '../lib/format';
 import { CONNECTION, lookup } from '../lib/status';
 import { Button, Pill } from './ui';
 
 const FRESH_MS = 15000; // a live value older than this is not "live" any more
 
 // ── Litres used today ───────────────────────────────────────────────────────
-export function UsageHero({ usage, recording, simulatedLiters = 0, onPress }) {
+export function UsageHero({ usage, recording, simulatedLiters = 0, sourceLabel, onPress }) {
   const limit = usage.dailyLimitLiters;
   const pct = limit ? Math.min(100, (usage.todayLiters / limit) * 100) : null;
   const vsTypical = usage.expectedByNowLiters ? ((usage.todayLiters - usage.expectedByNowLiters) / usage.expectedByNowLiters) * 100 : null;
@@ -35,10 +36,11 @@ export function UsageHero({ usage, recording, simulatedLiters = 0, onPress }) {
         </View>
       </View>
       <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit>
-        {Number(usage.todayLiters ?? 0).toLocaleString('en-PH', { maximumFractionDigits: usage.todayLiters < 10 ? 1 : 0 })}
+        {fmtNumber(usage.todayLiters ?? 0, 2)}
         <Text style={styles.heroUnit}> L</Text>
       </Text>
-      {simulatedLiters > 0 ? <Text style={styles.simNote}>Includes {simulatedLiters.toFixed(1)} L simulated (demo, not saved)</Text> : null}
+      {sourceLabel ? <Text style={styles.heroSource}>{sourceLabel}</Text> : null}
+      {simulatedLiters > 0 ? <Text style={styles.simNote}>Includes {simulatedLiters.toFixed(2)} L simulated (demo, not saved)</Text> : null}
       <View style={styles.track}>
         <View style={[styles.fill, { width: `${pct ?? Math.min(100, usage.expectedByNowLiters ? (usage.todayLiters / (usage.typicalDailyLiters || 1)) * 100 : 0)}%`, backgroundColor: tones[barTone].solid }]} />
       </View>
@@ -208,6 +210,64 @@ export function ValveTile({ valve, online, onPress }) {
   );
 }
 
+// ── Water use by area ───────────────────────────────────────────────────────
+// The main line is the household's consumption (all water enters there), so it always shows its
+// flow and litres. Kitchen and bathroom show their own litres only when tapped.
+const AREA_ICON = { main: 'git-network-outline', kitchen: 'restaurant-outline', bathroom: 'water-outline' };
+
+function AreaRow({ area, divider, revealed, onPress }) {
+  const isMain = area.role === 'main';
+  const flow = area.flowRate == null ? (area.online ? 'No reading yet' : 'Offline') : area.flowRate > 0 ? `Flowing · ${fmtFlow(area.flowRate)}` : 'No water flowing';
+  const body = (
+    <>
+      <View style={[styles.tileIcon, { backgroundColor: tones[isMain ? 'aqua' : 'info'].bg }]}>
+        <Ionicons name={AREA_ICON[area.role]} size={17} color={tones[isMain ? 'aqua' : 'info'].fg} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={type.subheading} numberOfLines={1}>{area.name}{isMain ? ' · total' : ''}</Text>
+        <Text style={type.small} numberOfLines={1}>{area.location && area.location !== area.name ? `${area.location} · ` : ''}{flow}</Text>
+      </View>
+      {isMain || revealed ? (
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={styles.areaValue}>{fmtLiters(area.todayLiters)}</Text>
+          <Text style={type.small}>today</Text>
+        </View>
+      ) : (
+        <Text style={[type.small, { color: colors.ocean600, fontWeight: '700' }]}>Tap to view</Text>
+      )}
+    </>
+  );
+  if (isMain) return <View style={[styles.areaRow, divider && styles.areaDivider]} accessible accessibilityLabel={`Main line, total today ${fmtLiters(area.todayLiters)}. ${flow}`}>{body}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.areaRow, divider && styles.areaDivider, pressed && { opacity: 0.85 }]}
+      accessibilityRole="button"
+      accessibilityLabel={revealed ? `${area.name}: ${fmtLiters(area.todayLiters)} today, this area only` : `${area.name}. Tap to see this area's water use today`}
+    >
+      {body}
+    </Pressable>
+  );
+}
+
+export function AreaUsageCard({ main, branches }) {
+  const [shown, setShown] = useState({});
+  if (!main && !branches.length) return null;
+  return (
+    <View style={[styles.tile, { paddingVertical: space.xs }]}>
+      {main ? <AreaRow area={main} /> : null}
+      {branches.map((b, i) => (
+        <AreaRow key={b.id} area={b} divider={Boolean(main) || i > 0} revealed={shown[b.id]} onPress={() => setShown((p) => ({ ...p, [b.id]: !p[b.id] }))} />
+      ))}
+      {branches.length ? (
+        <Text style={[type.small, { paddingBottom: space.sm }]}>
+          {main ? 'Your consumption is the main line. Kitchen and bathroom show only their own share.' : 'No main-line flow sensor found, so there is no household total.'}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 // ── Devices: who is using each unit ─────────────────────────────────────────
 export function DeviceUseRow({ device, online, onUse, busy }) {
   const c = online ? lookup(CONNECTION, 'online') : lookup(CONNECTION, device.connectionStatus);
@@ -236,6 +296,10 @@ const styles = themedStyles(() => ({
   simTag: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: tones.crit.bg },
   simText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6, color: tones.crit.fg },
   simNote: { fontSize: 12, fontWeight: '700', color: '#FFB4B4', marginTop: 2 },
+  heroSource: { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.6)', marginTop: 2 },
+  areaRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
+  areaDivider: { borderTopWidth: 1, borderTopColor: colors.line },
+  areaValue: { fontSize: 17, fontWeight: '800', color: colors.ink, fontVariant: ['tabular-nums'] },
   hero: { backgroundColor: colors.navy900, borderRadius: radius.xl, padding: space.xl, borderWidth: 1, borderColor: colors.navy800 },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   heroIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: 'rgba(44,203,224,0.15)', alignItems: 'center', justifyContent: 'center' },

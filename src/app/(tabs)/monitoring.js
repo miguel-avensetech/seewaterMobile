@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { monitoringApi } from '../../api/endpoints';
 import { useApi } from '../../hooks/useApi';
+import { useAreaUsage } from '../../hooks/useAreaUsage';
+import { LEAK_HOLD_MS, classifyFlowDevices, mainLineStatus } from '../../lib/mainLineLeak';
 import { BarChart, FlowGauge, LineChart } from '../../components/charts';
 import { DeviceRow, KeyValue } from '../../components/domain';
 import { Button, Card, DataSourceTag, EmptyState, ErrorState, Loading, Notice, PageHeader, Pill, Screen, SectionHeader, Segmented, SourcesTag, StaleBanner } from '../../components/ui';
@@ -100,6 +102,59 @@ function LeakCheck({ piezos, flowOnline, continuousFlowMinutes, leakMinFlowRate 
   );
 }
 
+// Main-line leak check (runs app-wide in MainLineLeakWatch; this shows what it sees).
+function MainLineCheck({ leak }) {
+  const rows = leak.setup ? [leak.main, ...leak.branches] : [];
+  const flowText = (r) => (r.flow == null ? 'No reading' : fmtFlow(r.flow));
+  let tone = 'ok';
+  let title = 'No water lost before the kitchen and bathroom';
+  let text = 'When the kitchen and bathroom use no water, the main line reads zero too.';
+  if (leak.now == null) {
+    tone = 'neutral';
+    title = 'Checking the main line…';
+    text = 'Reading the main, kitchen and bathroom flow sensors.';
+  } else if (!leak.setup) {
+    tone = 'neutral';
+    title = 'Main-line leak check not set up';
+    text = 'This needs a main-line flow sensor and a kitchen or bathroom flow sensor. MCWD names them by location (e.g. “Main line”, “Kitchen”, “Bathroom”).';
+  } else if (leak.alerting) {
+    tone = 'crit';
+    title = 'Possible leak after the main line';
+    text = `Water flows through the main line while the kitchen and bathroom are off. The leak is likely after the main flow sensor and before the kitchen and bathroom flow sensors.${leak.detectedAt ? ` Detected ${fmtTime(leak.detectedAt)}.` : ''}`;
+  } else if (leak.condition) {
+    tone = 'warn';
+    title = `Main line flowing, kitchen and bathroom off · ${Math.min(LEAK_HOLD_MS, leak.elapsedMs) / 1000 | 0} of ${LEAK_HOLD_MS / 1000} s`;
+    text = `If this lasts ${LEAK_HOLD_MS / 1000} seconds, you’ll get a possible-leak notification.`;
+  } else if (!leak.known) {
+    tone = 'neutral';
+    title = 'Main-line check paused';
+    text = 'A flow sensor is offline or not sending current readings, so the check can’t confirm the faucets are off.';
+  }
+  return (
+    <Card style={{ gap: space.md }}>
+      <View style={styles.rowBetween}>
+        <View style={[styles.icon, { backgroundColor: tones[tone].bg }]}>
+          <Ionicons name={tone === 'crit' ? 'warning' : tone === 'warn' ? 'timer-outline' : tone === 'ok' ? 'git-network-outline' : 'pause-circle-outline'} size={20} color={tones[tone].fg} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={type.subheading}>{title}</Text>
+          <Text style={type.small}>{text}</Text>
+        </View>
+      </View>
+      {rows.length ? (
+        <View style={{ gap: space.xs }}>
+          {rows.map((r, i) => (
+            <View key={r.id} style={styles.rowBetween}>
+              <Text style={[type.small, { flex: 1 }]}>{i === 0 ? `Main line${r.name && r.name !== 'Main line' ? ` · ${r.name}` : ''}` : r.name}</Text>
+              <Pill label={flowText(r)} tone={r.flow == null ? 'neutral' : r.flow > 0 ? (i === 0 && leak.condition ? 'crit' : 'info') : 'ok'} dot />
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 // Green → yellow → red, same rule as the admin site: yellow starts halfway between the
 // normal level and the leak limit, red is above the limit.
 function vibrationState(vib) {
@@ -182,6 +237,10 @@ export default function MonitoringScreen() {
     }
     return res;
   }, [], { pollMs: 2000 });
+  // Main line litres today (the household's consumption) and the main-line leak check status.
+  const areas = useAreaUsage({ live });
+  const leak = useSyncExternalStore(mainLineStatus.subscribe, mainLineStatus.get, mainLineStatus.get);
+  const [hour, setHour] = useState(null);
 
   if (loading) return <Screen scroll={false}><Loading label="Loading live readings…" /></Screen>;
   if (error && !data) return <Screen onRefresh={refresh} refreshing={refreshing}><ErrorState error={error} onRetry={refresh} /></Screen>;
@@ -196,8 +255,13 @@ export default function MonitoringScreen() {
     );
   }
 
-  // Water flow comes from whichever device has a flow sensor (piezo-only devices have none).
-  const flowDevice = devices.find((d) => d.flow) ?? null;
+  // Water flow comes from the main line (all water enters there); else whichever device has a
+  // flow sensor (piezo-only devices have none).
+  const flowDevice = classifyFlowDevices(devices).main ?? devices.find((d) => d.flow) ?? null;
+  const mainArea = areas.main && flowDevice && areas.main.id === flowDevice.id ? areas.main : null;
+  // Hourly litres today: main line only when known, else the server's hourly totals.
+  const hours = mainArea ? mainArea.hourly : hourlyToday;
+  const selHour = hour != null ? hours.find((h) => String(h.hour) === hour) : null;
   const flow = flowDevice?.flow ?? null;
   const offline = flowDevice ? flowDevice.connectionStatus !== 'online' : true;
   // "Now" = the server time of the latest live poll (or the newest reading), so the
@@ -256,6 +320,12 @@ export default function MonitoringScreen() {
           <Pill label={fs.label} tone={fs.tone} dot />
           {flow?.warningLevel != null ? <Text style={type.small}>High above {fmtFlow(flow.warningLevel)}</Text> : null}
         </View>
+        {mainArea ? (
+          <View style={styles.usedToday}>
+            <Text style={type.small}>Used today · main line (whole house)</Text>
+            <Text style={styles.usedValue}>{fmtLiters(mainArea.todayLiters)}</Text>
+          </View>
+        ) : null}
         {offline ? (
           <Notice tone="neutral" icon="cloud-offline-outline" style={{ alignSelf: 'stretch', marginTop: space.md }}>
             {flow?.lastReadingAt ? `Device offline. Last reading ${fmtRelative(flow.lastReadingAt)}: ${fmtFlow(flow.lastKnownFlowRate)}. This is not a current value.` : 'This device hasn’t sent any readings yet.'}
@@ -266,6 +336,9 @@ export default function MonitoringScreen() {
 
       <SectionHeader title="Leak check" />
       <LeakCheck piezos={piezos} flowOnline={Boolean(flowDevice) && !offline} continuousFlowMinutes={data.continuousFlowMinutes} leakMinFlowRate={data.leakMinFlowRate} />
+
+      <SectionHeader title="Main-line leak check" />
+      <MainLineCheck leak={leak} />
 
       {/* IOT: level is the peak piezo reading (0–1023) the ESP32 sent in its last report window. */}
       {piezos.length ? <SectionHeader title={piezos.length > 1 ? `Pipe vibration · ${piezos.length} sensors` : 'Pipe vibration'} /> : null}
@@ -291,10 +364,21 @@ export default function MonitoringScreen() {
         </Text>
       </Card>
 
-      <SectionHeader title="Water used today, by hour" />
+      <SectionHeader title={mainArea ? 'Water used today, by hour · main line' : 'Water used today, by hour'} />
       <Card>
-        {hourlyToday.length ? (
-          <BarChart data={hourlyToday.map((h) => ({ key: String(h.hour), label: `${h.hour}`, value: h.liters }))} formatLabel={(d) => (Number(d.key) % 6 === 0 ? `${d.key}:00` : '')} height={170} />
+        {hours.length ? (
+          <>
+            <Text style={[type.small, { marginBottom: space.md }]}>
+              {selHour ? `${selHour.hour}:00–${selHour.hour}:59 · ${fmtLiters(selHour.liters)}` : `Today: ${fmtLiters(hours.reduce((sum, h) => sum + (h.liters ?? 0), 0))} · tap a bar for that hour`}
+            </Text>
+            <BarChart
+              data={hours.map((h) => ({ key: String(h.hour), label: `${h.hour}:00`, value: h.liters }))}
+              formatLabel={(d) => (Number(d.key) % 6 === 0 ? `${d.key}:00` : '')}
+              selectedKey={hour}
+              onSelect={setHour}
+              height={170}
+            />
+          </>
         ) : (
           <Text style={type.small}>No flow readings received today yet.</Text>
         )}
@@ -343,6 +427,8 @@ export default function MonitoringScreen() {
 
 const styles = themedStyles(() => ({
   rowBetween: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  usedToday: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.md, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.line },
+  usedValue: { ...type.subheading, ...type.number, fontSize: 18 },
   vibValue: { ...type.heading, ...type.number, fontSize: 32, lineHeight: 38, marginVertical: 2 },
   icon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   gaugeLegend: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm },

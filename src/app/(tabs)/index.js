@@ -5,10 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { deviceApi, homeApi, monitoringApi, notificationApi, valveApi } from '../../api/endpoints';
 import { useApi } from '../../hooks/useApi';
 import { useDemoFlow } from '../../hooks/useDemoFlow';
+import { useAreaUsage } from '../../hooks/useAreaUsage';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { AlertCard, NotificationItem } from '../../components/domain';
-import { DeviceUseRow, FlowTile, PiezoCard, UsageHero, ValveTile, piezoSlots } from '../../components/dashboard';
+import { AreaUsageCard, DeviceUseRow, FlowTile, PiezoCard, UsageHero, ValveTile, piezoSlots } from '../../components/dashboard';
 import { HoldToConfirm } from '../../components/HoldToConfirm';
 import { Button, Card, ErrorState, IconButton, Loading, Notice, Pill, Screen, SectionHeader, StaleBanner } from '../../components/ui';
 import { colors, radius, space, tones, type, themedStyles, useTheme } from '../../theme';
@@ -144,6 +145,8 @@ export default function HomeScreen() {
   const { data: live } = useApi(() => monitoringApi.live(), [], { pollMs: 2000 });
   // Red button beside the bell: on-screen simulated flow for demos (labelled, never saved).
   const demo = useDemoFlow();
+  // Litres per area: the main line is the household total; kitchen/bathroom are their own share.
+  const areas = useAreaUsage({ live });
 
   if (loading) return <Screen scroll={false}><Loading label="Loading your water system…" /></Screen>;
   if (error && !data) return <Screen onRefresh={refresh} refreshing={refreshing}><ErrorState error={error} onRetry={refresh} /></Screen>;
@@ -158,6 +161,10 @@ export default function HomeScreen() {
   const piezos = piezoSlots(devices, live);
   const valveDevice = devices.find((d) => d.valve && d.connectionStatus === 'online') ?? devices.find((d) => d.valve);
   const flowStatus = devices.map((d) => d.flow?.status).find((s) => s === 'critical' || s === 'high');
+  // Only the main line counts as the home's consumption and flow (all water enters there).
+  const mainArea = areas.main;
+  const homeUsage = mainArea ? { ...usage, todayLiters: mainArea.todayLiters } : usage;
+  const homeFlow = mainArea ? mainArea.flowRate : current.flowRate;
 
   async function use(device) {
     setUsing(device.id);
@@ -235,7 +242,19 @@ export default function HomeScreen() {
       ) : (
         <>
           {/* 1 — Litres used today */}
-          <UsageHero usage={demo.liters > 0 ? { ...usage, todayLiters: (usage.todayLiters ?? 0) + demo.liters } : usage} simulatedLiters={demo.liters} recording={recording} onPress={() => router.push('/insights')} />
+          <UsageHero
+            usage={demo.liters > 0 ? { ...homeUsage, todayLiters: (homeUsage.todayLiters ?? 0) + demo.liters } : homeUsage}
+            simulatedLiters={demo.liters}
+            recording={recording}
+            sourceLabel={mainArea ? `Main line${mainArea.location && mainArea.location !== 'Main line' ? ` (${mainArea.location})` : ''} · whole-house total` : undefined}
+            onPress={() => router.push('/insights')}
+          />
+          {areas.main || areas.branches.length ? (
+            <>
+              <SectionHeader title="Water use by area" action="Insights" onAction={() => router.push('/insights')} />
+              <AreaUsageCard main={areas.main} branches={areas.branches} />
+            </>
+          ) : null}
           {notMine.length > 0 ? (
             <Notice
               tone={recording ? 'info' : 'warn'}
@@ -268,8 +287,8 @@ export default function HomeScreen() {
           <SectionHeader title="Water flow & valve" />
           <View style={styles.pair}>
             <FlowTile
-              flowRate={demo.active ? demo.rate : current.flowRate}
-              live={!demo.active && current.dataState === 'live'}
+              flowRate={demo.active ? demo.rate : homeFlow}
+              live={!demo.active && (mainArea ? mainArea.flowLive : current.dataState === 'live')}
               simulated={demo.active}
               status={flowStatus}
               continuousFlowMinutes={current.continuousFlowMinutes}

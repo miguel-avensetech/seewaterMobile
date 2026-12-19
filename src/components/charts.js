@@ -32,7 +32,7 @@ export function BarChart({ data, height = 200, color = colors.ocean600, unit = '
   const ticks = [0, 0.5, 1].map((f) => max * f);
 
   return (
-    <View onLayout={onLayout} style={{ height }} accessibilityRole="image" accessibilityLabel={`Bar chart, ${data.length} bars, highest ${fmtNumber(Math.max(...data.map((d) => d.value || 0), 0))} ${unit}`}>
+    <View onLayout={onLayout} style={{ height }} accessibilityRole="image" accessibilityLabel={`Bar chart, ${data.length} bars, highest ${fmtNumber(Math.max(...data.map((d) => d.value || 0), 0), 2)} ${unit}`}>
       {width > 0 && (
         <Svg width={width} height={height}>
           <Defs>
@@ -47,7 +47,7 @@ export function BarChart({ data, height = 200, color = colors.ocean600, unit = '
               <G key={t}>
                 <Line x1={padL} x2={width} y1={y} y2={y} stroke={colors.line} strokeWidth={1} />
                 <SvgText x={padL - 6} y={y + 4} fontSize={10.5} fill={colors.faint} textAnchor="end">
-                  {fmtNumber(t)}
+                  {fmtNumber(t, max < 1 ? 2 : max < 10 ? 1 : 0)}
                 </SvgText>
               </G>
             );
@@ -72,7 +72,7 @@ export function BarChart({ data, height = 200, color = colors.ocean600, unit = '
       {width > 0 && onSelect && (
         <View style={[StyleSheet.absoluteFill, { left: padL, flexDirection: 'row', bottom: padB }]}>
           {data.map((d) => (
-            <Pressable key={d.key} style={{ flex: 1 }} onPress={() => onSelect(selectedKey === d.key ? null : d.key)} accessibilityLabel={`${d.label}: ${fmtNumber(d.value)} ${unit}`} />
+            <Pressable key={d.key} style={{ flex: 1 }} onPress={() => onSelect(selectedKey === d.key ? null : d.key)} accessibilityLabel={`${d.label}: ${fmtNumber(d.value, 2)} ${unit}`} />
           ))}
         </View>
       )}

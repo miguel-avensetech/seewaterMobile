@@ -49,8 +49,9 @@ export function NotificationBridge() {
     const id = setInterval(poll, POLL_MS);
 
     const tap = Notifications.addNotificationResponseReceivedListener((response) => {
-      const id = response.notification.request.content.data?.notificationId;
-      if (id) router.push(`/notification/${id}`);
+      const data = response.notification.request.content.data;
+      if (data?.notificationId) router.push(`/notification/${data.notificationId}`);
+      else if (data?.url) router.push(data.url); // app-raised alerts (e.g. main-line leak)
     });
 
     return () => {
