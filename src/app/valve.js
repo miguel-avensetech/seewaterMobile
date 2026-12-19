@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { valveApi } from '../api/endpoints';
 import { useApi } from '../hooks/useApi';
+import { useConnections } from '../hooks/useConnections';
 import { useToast } from '../context/ToastContext';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { HoldToConfirm } from '../components/HoldToConfirm';
@@ -54,6 +55,9 @@ export default function ValveScreen() {
   const [busy, setBusy] = useState(false);
   const [valveId, setValveId] = useState(null);
   const { data, error, loading, refreshing, refresh, reload, setData } = useApi(() => valveApi.list(), [], { pollMs: 5000 });
+  // Online = server says so, or the board is writing to Firebase right now.
+  const connection = useConnections();
+  const isOnline = (v) => v.device.connectionStatus === 'online' || connection(v.device).online;
 
   if (loading) return <Screen edges={[]}><Loading /></Screen>;
   if (error && !data) return <Screen edges={[]} onRefresh={refresh}><ErrorState error={error} onRetry={refresh} /></Screen>;
@@ -66,12 +70,12 @@ export default function ValveScreen() {
   }
 
   // Several valves (more than one main unit): the chosen one, else the first that is online.
-  const valve = data.items.find((v) => v.id === valveId) ?? data.items.find((v) => v.device.connectionStatus === 'online') ?? data.items[0];
+  const valve = data.items.find((v) => v.id === valveId) ?? data.items.find(isOnline) ?? data.items[0];
   const state = STATE[valve.status] ?? STATE.unknown;
   const t = tones[state.tone];
   const pending = valve.commandStatus === 'pending';
-  const conn = lookup(CONNECTION, valve.device.connectionStatus);
-  const offline = valve.device.connectionStatus !== 'online';
+  const offline = !isOnline(valve);
+  const conn = lookup(CONNECTION, offline ? valve.device.connectionStatus : 'online');
 
   async function send(action, emergency = false) {
     try {

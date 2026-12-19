@@ -10,9 +10,10 @@
 // (e.g. "Main line", "Kitchen", "Bathroom" / "CR"). A device with the valve that is not a kitchen or
 // bathroom unit counts as the main line.
 
+import { readDevice } from './liveness';
+
 export const LEAK_HOLD_MS = 15000; // condition must last this long before the user is notified
 export const MIN_FLOW = 0.05; // L/min: anything above this counts as water being used
-const FRESH_MS = 15000; // a live reading older than this is not current
 const CLEAR_MS = 10000; // the condition must be gone this long before a new alert can fire
 
 const KITCHEN = /kitchen|kusina|sink|lababo/i;
@@ -47,27 +48,20 @@ export function classifyFlowDevices(devices = []) {
 
 const label = (d) => d.flow?.location || d.deviceName;
 
-/**
- * Current reading of one flow sensor from the 2 s live feed (falling back to the last stored value
- * while the device is online).
- * → { flow, fresh, known } — known = we can trust the value right now.
- */
-function readFlow(device, live, now) {
-  const l = (live?.devices ?? []).find((x) => x.id === device.id);
-  const online = device.connectionStatus === 'online' || l?.connectionStatus === 'online';
-  const fresh = Boolean(l && l.flowRate != null && l.flowReadingAt && now - Date.parse(l.flowReadingAt) < FRESH_MS);
-  if (fresh) return { flow: l.flowRate, fresh: true, known: true };
-  const stored = device.flow?.flowRate ?? l?.flowRate ?? null;
-  return { flow: online ? stored : null, fresh: false, known: online && stored != null };
+// Current reading of one flow sensor (see lib/liveness.js for how "connected" is decided).
+// → { flow, fresh, known } — fresh = a reading from the last few seconds; known = trustworthy now.
+function readFlow(device, live, tracker) {
+  const r = readDevice(device, live, tracker);
+  return { flow: r.flow, fresh: r.current, known: r.online && r.flow != null, online: r.online };
 }
 
 /** One evaluation of the plumbing right now. */
-export function evaluate(devices, live) {
+export function evaluate(devices, live, tracker) {
   const now = Date.parse(live?.serverTime ?? '') || Date.now();
   const { main, kitchen, bathroom } = classifyFlowDevices(devices);
   const branchDevices = [...kitchen.map((d) => ['kitchen', d]), ...bathroom.map((d) => ['bathroom', d])];
-  const branches = branchDevices.map(([role, d]) => ({ role, id: d.id, name: label(d), ...readFlow(d, live, now) }));
-  const mainReading = main ? { id: main.id, name: label(main), ...readFlow(main, live, now) } : null;
+  const branches = branchDevices.map(([role, d]) => ({ role, id: d.id, name: label(d), ...readFlow(d, live, tracker) }));
+  const mainReading = main ? { id: main.id, name: label(main), ...readFlow(main, live, tracker) } : null;
 
   if (!main || !branches.length) return { now, setup: false, main: mainReading, branches, condition: false, known: false };
   // Main must be a current reading; a branch is "off" when it is known to read zero.

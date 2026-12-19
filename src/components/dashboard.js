@@ -1,6 +1,5 @@
 // Home dashboard blocks, in the order the home screen shows them:
 // litres used today → the two piezo sensors → flow + valve → devices.
-import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, space, tones, type, themedStyles } from '../theme';
@@ -211,53 +210,50 @@ export function ValveTile({ valve, online, onPress }) {
 }
 
 // ── Water use by area ───────────────────────────────────────────────────────
-// The main line is the household's consumption (all water enters there), so it always shows its
-// flow and litres. Kitchen and bathroom show their own litres only when tapped.
+// Each area shows its connection, flow and litres today. The main line is the household's
+// consumption (all water enters there); kitchen and bathroom are only their own share.
 const AREA_ICON = { main: 'git-network-outline', kitchen: 'restaurant-outline', bathroom: 'water-outline' };
 
-function AreaRow({ area, divider, revealed, onPress }) {
+function AreaRow({ area, divider }) {
   const isMain = area.role === 'main';
-  const flow = area.flowRate == null ? (area.online ? 'No reading yet' : 'Offline') : area.flowRate > 0 ? `Flowing · ${fmtFlow(area.flowRate)}` : 'No water flowing';
-  const body = (
-    <>
+  const flow = !area.online
+    ? `Offline${area.lastSeenAt ? ` · last data ${fmtRelative(area.lastSeenAt)}` : ''}`
+    : area.flowRate == null
+      ? 'Online · no flow reading yet'
+      : area.flowRate > 0
+        ? `Online · Flowing ${fmtFlow(area.flowRate)}`
+        : 'Online · No water flowing';
+  return (
+    <View
+      style={[styles.areaRow, divider && styles.areaDivider]}
+      accessible
+      accessibilityLabel={`${area.name}${isMain ? ', total' : ', this area only'}: ${fmtLiters(area.todayLiters)} today. ${flow}`}
+    >
       <View style={[styles.tileIcon, { backgroundColor: tones[isMain ? 'aqua' : 'info'].bg }]}>
         <Ionicons name={AREA_ICON[area.role]} size={17} color={tones[isMain ? 'aqua' : 'info'].fg} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={type.subheading} numberOfLines={1}>{area.name}{isMain ? ' · total' : ''}</Text>
-        <Text style={type.small} numberOfLines={1}>{area.location && area.location !== area.name ? `${area.location} · ` : ''}{flow}</Text>
+        <Text style={[type.small, { color: area.online ? (area.flowRate > 0 ? tones.info.fg : tones.ok.fg) : colors.faint }]} numberOfLines={1}>
+          {area.location && area.location !== area.name ? `${area.location} · ` : ''}
+          {flow}
+        </Text>
       </View>
-      {isMain || revealed ? (
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={styles.areaValue}>{fmtLiters(area.todayLiters)}</Text>
-          <Text style={type.small}>today</Text>
-        </View>
-      ) : (
-        <Text style={[type.small, { color: colors.ocean600, fontWeight: '700' }]}>Tap to view</Text>
-      )}
-    </>
-  );
-  if (isMain) return <View style={[styles.areaRow, divider && styles.areaDivider]} accessible accessibilityLabel={`Main line, total today ${fmtLiters(area.todayLiters)}. ${flow}`}>{body}</View>;
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.areaRow, divider && styles.areaDivider, pressed && { opacity: 0.85 }]}
-      accessibilityRole="button"
-      accessibilityLabel={revealed ? `${area.name}: ${fmtLiters(area.todayLiters)} today, this area only` : `${area.name}. Tap to see this area's water use today`}
-    >
-      {body}
-    </Pressable>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={styles.areaValue}>{fmtLiters(area.todayLiters)}</Text>
+        <Text style={type.small}>today</Text>
+      </View>
+    </View>
   );
 }
 
 export function AreaUsageCard({ main, branches }) {
-  const [shown, setShown] = useState({});
   if (!main && !branches.length) return null;
   return (
     <View style={[styles.tile, { paddingVertical: space.xs }]}>
       {main ? <AreaRow area={main} /> : null}
       {branches.map((b, i) => (
-        <AreaRow key={b.id} area={b} divider={Boolean(main) || i > 0} revealed={shown[b.id]} onPress={() => setShown((p) => ({ ...p, [b.id]: !p[b.id] }))} />
+        <AreaRow key={b.id} area={b} divider={Boolean(main) || i > 0} />
       ))}
       {branches.length ? (
         <Text style={[type.small, { paddingBottom: space.sm }]}>

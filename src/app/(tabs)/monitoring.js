@@ -245,7 +245,13 @@ export default function MonitoringScreen() {
   if (loading) return <Screen scroll={false}><Loading label="Loading live readings…" /></Screen>;
   if (error && !data) return <Screen onRefresh={refresh} refreshing={refreshing}><ErrorState error={error} onRetry={refresh} /></Screen>;
 
-  const { devices, readings, hourlyToday } = data;
+  const { readings, hourlyToday } = data;
+  // A device is online when the server says so or its board is writing to Firebase now.
+  const devices = data.devices.map((d) => {
+    if (d.connectionStatus === 'online') return d;
+    const c = areas.connection(d);
+    return c.online ? { ...d, connectionStatus: 'online', lastOnline: c.lastSeenAt ?? d.lastOnline } : d;
+  });
   if (!devices.length) {
     return (
       <Screen>
@@ -263,7 +269,8 @@ export default function MonitoringScreen() {
   const hours = mainArea ? mainArea.hourly : hourlyToday;
   const selHour = hour != null ? hours.find((h) => String(h.hour) === hour) : null;
   const flow = flowDevice?.flow ?? null;
-  const offline = flowDevice ? flowDevice.connectionStatus !== 'online' : true;
+  const flowConn = flowDevice ? areas.connection(flowDevice) : null;
+  const offline = flowConn ? !flowConn.online : true;
   // "Now" = the server time of the latest live poll (or the newest reading), so the
   // render stays pure.
   const nowMs = live?.serverTime ? Date.parse(live.serverTime) : readings.length ? Date.parse(readings[readings.length - 1].recordedAt) : 0;
@@ -276,10 +283,20 @@ export default function MonitoringScreen() {
   const flowPoints = [...storedFlowPoints, ...liveFlowPoints].sort((a, b) => a.t - b.t);
   const usedInWindow = storedFlow.reduce((s, r) => s + (r.waterUsage ?? 0), 0);
   // Gauge: the 3-second live rate when it is newer than the last stored reading.
-  const liveFlow = flowDevice ? (live?.devices ?? []).find((x) => x.id === flowDevice.id) : null;
-  const flowIsLive = !offline && liveFlow?.flowRate != null && liveFlow.flowReadingAt > (flow?.lastReadingAt ?? '');
-  const gaugeFlow = flowIsLive ? liveFlow.flowRate : flow?.flowRate ?? null;
-  const fs = lookup(FLOW_STATUS, flow?.status);
+  const flowIsLive = !offline && flowConn.current;
+  const gaugeFlow = offline ? null : flowConn.flow;
+  // The server's flow status, or worked out from the levels when the server has no current value.
+  const flowStatus =
+    flow?.status && flow.status !== 'unknown'
+      ? flow.status
+      : gaugeFlow == null
+        ? 'unknown'
+        : flow?.criticalLevel != null && gaugeFlow >= flow.criticalLevel
+          ? 'critical'
+          : flow?.warningLevel != null && gaugeFlow >= flow.warningLevel
+            ? 'high'
+            : 'normal';
+  const fs = lookup(FLOW_STATUS, flowStatus);
   // One vibration graph per piezo sensor, on every linked device.
   const piezos = devices.flatMap((d) =>
     (d.vibrations ?? (d.vibration ? [d.vibration] : [])).map((v) => {
@@ -313,7 +330,7 @@ export default function MonitoringScreen() {
         <FlowGauge value={gaugeFlow} warning={flow?.warningLevel} critical={flow?.criticalLevel} />
         {flowIsLive ? (
           <Text style={[type.small, { marginTop: space.xs }]}>
-            {`Live · updates every 2 s · ${new Date(liveFlow.flowReadingAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}
+            {`Online · live, updates every 2 s${flowConn.lastSeenAt ? ` · ${new Date(flowConn.lastSeenAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}`}
           </Text>
         ) : null}
         <View style={styles.gaugeLegend}>

@@ -151,10 +151,18 @@ export default function HomeScreen() {
   if (loading) return <Screen scroll={false}><Loading label="Loading your water system…" /></Screen>;
   if (error && !data) return <Screen onRefresh={refresh} refreshing={refreshing}><ErrorState error={error} onRetry={refresh} /></Screen>;
 
-  const { usage, current: stored, devices, activeAlerts, recentNotifications, unreadCount } = data;
+  const { usage, current: stored, activeAlerts, recentNotifications, unreadCount } = data;
+  // A device is online when the server says so or its board is writing to Firebase now.
+  const devices = data.devices.map((d) => {
+    if (d.connectionStatus === 'online') return d;
+    const c = areas.connection(d);
+    return c.online ? { ...d, connectionStatus: 'online', lastOnline: c.lastSeenAt ?? d.lastOnline } : d;
+  });
   const current = withLiveFlow(stored, devices, live);
   const interruption = data.interruptions?.[0];
-  const liveOnline = (d) => d.connectionStatus === 'online' || (live?.devices ?? []).some((x) => x.id === d.id && x.connectionStatus === 'online');
+  // Online = server says so, or the board's live values are changing in Firebase (see lib/liveness.js).
+  const areaOnline = new Set([areas.main, ...areas.branches].filter((a) => a?.online).map((a) => a.id));
+  const liveOnline = (d) => areaOnline.has(d.id) || d.connectionStatus === 'online' || (live?.devices ?? []).some((x) => x.id === d.id && x.connectionStatus === 'online');
   const real = devices.filter((d) => !d.isSimulated);
   const recording = devices.some((d) => d.activeForMe);
   const notMine = real.filter((d) => !d.activeForMe);

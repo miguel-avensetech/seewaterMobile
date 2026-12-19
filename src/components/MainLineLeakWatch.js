@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { deviceApi, monitoringApi } from '../api/endpoints';
 import { showLocalNotification } from '../lib/notifications';
 import { LEAK_HOLD_MS, evaluate, mainLineStatus, step } from '../lib/mainLineLeak';
+import { observeLive } from '../lib/liveness';
 import { fmtFlow } from '../lib/format';
 import { colors, radius, space, themedStyles } from '../theme';
 import { Button } from './ui';
@@ -23,6 +24,7 @@ export function MainLineLeakWatch() {
   const [alert, setAlert] = useState(null);
   const devices = useRef({ items: null, at: 0 });
   const tracker = useRef({});
+  const seen = useRef({}); // which boards' live values are changing (= connected)
   const busy = useRef(false);
 
   const tick = useCallback(async () => {
@@ -34,7 +36,8 @@ export function MainLineLeakWatch() {
         devices.current = { items: res?.items ?? [], at: Date.now() };
       }
       const live = await monitoringApi.live();
-      const ev = evaluate(devices.current.items, live);
+      seen.current = observeLive(seen.current, live);
+      const ev = evaluate(devices.current.items, live, seen.current);
       const { state, fire, elapsedMs } = step(tracker.current, ev);
       tracker.current = state;
       const prev = mainLineStatus.get();

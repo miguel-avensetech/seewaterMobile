@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { monitoringApi } from '../api/endpoints';
 import { classifyFlowDevices } from '../lib/mainLineLeak';
+import { observeLive, readDevice } from '../lib/liveness';
 import { useApi } from './useApi';
 
 const FRESH_MS = 15000;
@@ -63,9 +64,12 @@ export function useAreaUsage({ live: liveProp } = {}) {
   // Updated whenever a new live poll arrives (React's "adjust state when a prop changes").
   const [acc, setAcc] = useState({});
   const [seenLive, setSeenLive] = useState(null);
+  // Which boards' live values are changing between polls (= connected to Firebase now).
+  const [tracker, setTracker] = useState({});
   if (live && live !== seenLive) {
     setSeenLive(live);
     setAcc(integrate(acc, live, lastSaved));
+    setTracker(observeLive(tracker, live));
   }
 
   const nowMs = Date.parse(live?.serverTime ?? '') || (readings.length ? Date.parse(readings[readings.length - 1].recordedAt) : 0);
@@ -78,8 +82,7 @@ export function useAreaUsage({ live: liveProp } = {}) {
     const liveLiters = a && a.base === (lastSaved[d.id] ?? 0) && a.t >= today ? a.liters : 0;
     const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, liters: 0 }));
     for (const r of own) hourly[new Date(r.recordedAt).getHours()].liters += r.waterUsage ?? 0;
-    const l = (live?.devices ?? []).find((x) => x.id === d.id);
-    const liveFresh = l?.flowRate != null && l.flowReadingAt && nowMs - Date.parse(l.flowReadingAt) < FRESH_MS;
+    const conn = readDevice(d, live, tracker);
     return {
       role,
       id: d.id,
@@ -88,9 +91,10 @@ export function useAreaUsage({ live: liveProp } = {}) {
       location: d.flow?.location || d.deviceName,
       todayLiters: saved + liveLiters,
       hourly,
-      flowRate: liveFresh ? l.flowRate : d.connectionStatus === 'online' ? d.flow?.flowRate ?? null : null,
-      online: d.connectionStatus === 'online' || l?.connectionStatus === 'online',
-      flowLive: Boolean(liveFresh), // flowRate is a current 2 s reading
+      flowRate: conn.flow, // L/min now; 0 = no water flowing; null = no flow reading
+      online: conn.online, // connected to Firebase / the server right now
+      flowLive: conn.current, // flowRate is from the last few seconds
+      lastSeenAt: conn.lastSeenAt,
     };
   }
 
@@ -104,6 +108,8 @@ export function useAreaUsage({ live: liveProp } = {}) {
     loading,
     error,
     reload,
+    // Connection of any device right now (server status, or its live values changing in Firebase).
+    connection: (device) => readDevice(device, live, tracker),
     main: mainArea, // null when no main-line flow sensor is identified
     branches, // kitchen + bathroom areas
     // Water that went through the main line but not through the kitchen or bathroom sensors.
